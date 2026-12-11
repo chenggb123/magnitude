@@ -2,7 +2,7 @@ import { Atom, Registry, Result } from "@effect-atom/atom-react"
 import { Context, Effect, Layer, Option, Stream } from "effect"
 import { Mutation } from "@magnitudedev/effect-query"
 import { localModelResidency, ModelLoadStageSchema, type LocalModelsState, type ModelId, type ModelResidency } from "@magnitudedev/sdk"
-import type { AppearancePreference } from "@magnitudedev/sdk/desktop-host"
+import type { ViewerPreferences } from "@magnitudedev/sdk/desktop-host"
 import { LocalModels } from "../local-models/service"
 import { ClientEffectQuery } from "../state/client-effect-query"
 import { formatLocalModelDisplayName } from "../utils/model-presentation"
@@ -200,8 +200,8 @@ const makeApplicationSession = Effect.gen(function* () {
     clearAddModelRequest,
     resolveQuitFailure,
     retryService,
-    readAppearance: host.appearance.read,
-    saveAppearance: (preference: AppearancePreference) => host.appearance.save(preference),
+    readViewerPreferences: host.viewerPreferences.read,
+    saveViewerPreferences: (preferences: ViewerPreferences) => host.viewerPreferences.save(preferences),
     clientWindow: host.window,
     openPathDialog: Option.map(host.shell, shell => shell.chooseOpenPath),
     application,

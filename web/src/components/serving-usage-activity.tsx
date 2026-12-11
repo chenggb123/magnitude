@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type 
 import type { ServingUsageSnapshot } from "@magnitudedev/sdk"
 import { useNarrowViewport } from "../lib/viewport"
 import { Tooltip, TooltipContent, TooltipProvider } from "./ui/tooltip"
+import { getResolvedLanguage, t, useTranslate } from "../i18n/language"
 
 type Activity = Extract<ServingUsageSnapshot, { _tag: "Available" }>["dailyActivity"]
 const colors = [
@@ -13,13 +14,15 @@ const colors = [
   "bg-blue-700 dark:bg-blue-300",
 ] as const
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const
-const fullDateFormatter = new Intl.DateTimeFormat(undefined, { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" })
-const monthFormatter = new Intl.DateTimeFormat(undefined, { timeZone: "UTC", month: "short" })
-const numberFormatter = new Intl.NumberFormat()
+const fullDateFormatter = () => new Intl.DateTimeFormat(getResolvedLanguage(), { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" })
+const monthFormatter = () => new Intl.DateTimeFormat(getResolvedLanguage(), { timeZone: "UTC", month: "short" })
+const numberFormatter = () => new Intl.NumberFormat(getResolvedLanguage())
 
-const dateLabel = (date: string) => fullDateFormatter.format(new Date(`${date}T12:00:00Z`))
-const monthLabel = (date: string) => monthFormatter.format(new Date(`${date}T12:00:00Z`))
-const dayLabel = (day: Activity[number]) => `${numberFormatter.format(day.totalTokens)} ${day.totalTokens === 1 ? "token" : "tokens"} on ${dateLabel(day.date)}`
+const dateLabel = (date: string) => fullDateFormatter().format(new Date(`${date}T12:00:00Z`))
+const monthLabel = (date: string) => monthFormatter().format(new Date(`${date}T12:00:00Z`))
+const dayLabel = (day: Activity[number]) => day.totalTokens === 1
+  ? t("{count} token on {date}", { count: numberFormatter().format(day.totalTokens), date: dateLabel(day.date) })
+  : t("{count} tokens on {date}", { count: numberFormatter().format(day.totalTokens), date: dateLabel(day.date) })
 
 export function activitySummary(days: Activity) {
   const totalTokens = days.reduce((total, day) => total + day.totalTokens, 0)
@@ -36,6 +39,7 @@ export function shouldStartScrolledToLatest(scrollWidth: number, clientWidth: nu
 }
 
 export function UsageActivity({ days }: { days: Activity | null }) {
+  const t = useTranslate()
   const scrollContainer = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const narrow = useNarrowViewport()
@@ -106,19 +110,19 @@ export function UsageActivity({ days }: { days: Activity | null }) {
   }
 
   const cell = "block aspect-square w-full rounded-[3px]"
-  return <section aria-label="Token activity" aria-busy={!days} data-skeleton-pulse={!days ? "" : undefined} className={!days ? "motion-safe:animate-pulse" : undefined}>
+  return <section aria-label={t("Token activity")} aria-busy={!days} data-skeleton-pulse={!days ? "" : undefined} className={!days ? "motion-safe:animate-pulse" : undefined}>
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-sm font-medium">Token activity</h2>
+      <h2 className="text-sm font-medium">{t("Token activity")}</h2>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-        {summary ? <span aria-label={`Current streak: ${summary.currentStreak} ${summary.currentStreak === 1 ? "day" : "days"}`} className="flex items-center gap-1.5 text-slate-500"><FireIcon aria-hidden="true" weight="fill" className="size-4 text-orange-500" /><span className="font-medium tabular-nums text-slate-900 dark:text-slate-100">{summary.currentStreak}</span> {summary.currentStreak === 1 ? "day" : "days"} streak</span> : <span aria-hidden="true" data-slot="skeleton" className="block h-5 w-28 rounded-md bg-slate-200 dark:bg-slate-750" />}
-        {summary ? <p className="text-slate-500"><strong className="font-medium tabular-nums text-slate-900 dark:text-slate-100">{numberFormatter.format(summary.totalTokens)}</strong> tokens · Past year</p> : <span aria-hidden="true" data-slot="skeleton" className="block h-5 w-40 rounded-md bg-slate-200 dark:bg-slate-750" />}
+        {summary ? <span aria-label={t("Current streak: {count} day streak", { count: summary.currentStreak })} className="flex items-center gap-1.5 text-slate-500"><FireIcon aria-hidden="true" weight="fill" className="size-4 text-orange-500" /><span className="font-medium tabular-nums text-slate-900 dark:text-slate-100">{summary.currentStreak}</span> {t("{count} day streak", { count: summary.currentStreak })}</span> : <span aria-hidden="true" data-slot="skeleton" className="block h-5 w-28 rounded-md bg-slate-200 dark:bg-slate-750" />}
+        {summary ? <p className="text-slate-500"><strong className="font-medium tabular-nums text-slate-900 dark:text-slate-100">{numberFormatter().format(summary.totalTokens)}</strong> {t("tokens · Past year")}</p> : <span aria-hidden="true" data-slot="skeleton" className="block h-5 w-40 rounded-md bg-slate-200 dark:bg-slate-750" />}
       </div>
     </div>
     <div ref={scrollContainer} className="overflow-x-auto pb-2">
       <div
         ref={grid}
         role="grid"
-        aria-label="Daily token activity, Sunday through Saturday; use arrow keys to navigate"
+        aria-label={t("Daily token activity, Sunday through Saturday; use arrow keys to navigate")}
         onMouseOver={days ? handleMouseOver : undefined}
         onMouseLeave={days ? hideTooltip : undefined}
         onFocus={days ? handleFocus : undefined}
@@ -166,7 +170,7 @@ export function UsageActivity({ days }: { days: Activity | null }) {
       </TooltipProvider>}
     </div>
     <div className="mt-2 flex justify-end text-xs text-slate-500">
-      <div className="flex shrink-0 items-center gap-1.5" aria-label="Activity scale: no tokens, then four increasing levels relative to the busiest day"><span className="mr-1">Less</span>{colors.map(color => <span key={color} aria-hidden="true" className={`size-3 rounded-[3px] ${color}`} />)}<span className="ml-1">More</span></div>
+      <div className="flex shrink-0 items-center gap-1.5" aria-label={t("Activity scale: no tokens, then four increasing levels relative to the busiest day")}><span className="mr-1">{t("Less")}</span>{colors.map(color => <span key={color} aria-hidden="true" className={`size-3 rounded-[3px] ${color}`} />)}<span className="ml-1">{t("More")}</span></div>
     </div>
   </section>
 }

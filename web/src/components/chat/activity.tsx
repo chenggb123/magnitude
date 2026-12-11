@@ -8,9 +8,10 @@ import {
   tokensPerSecond,
 } from "@magnitudedev/sdk"
 import { CircleNotchIcon } from "@phosphor-icons/react"
+import { getResolvedLanguage, useTranslate } from "../../i18n/language"
 
-const count = (n: number) => Math.floor(n).toLocaleString()
-const rate = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const count = (n: number) => Math.floor(n).toLocaleString(getResolvedLanguage())
+const rate = (n: number) => n.toLocaleString(getResolvedLanguage(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 const bytes = (n: number) => (n / 1024 ** 3).toFixed(1)
 const percent = (completed: number, total: number) =>
   total > 0 ? Math.min(100, Math.max(0, Math.floor(completed / total * 100))) : undefined
@@ -113,6 +114,7 @@ export function ChatActivityStatus({
   now: number
   activityStartedAt?: number
 }) {
+  const t = useTranslate()
   const current = Option.flatMap(live, (r) => r.phase)
   const activity = responseActivity(response, current)
   if (!activity || Option.isSome(response.end)) return null
@@ -163,7 +165,7 @@ export function ChatActivityStatus({
         </span>}
         {measures.map(text => <span key={text} className="chat-status-measure">{text}</span>)}
       </div>
-      <time className="chat-status-elapsed" aria-label="Activity elapsed time">{timer}</time>
+      <time className="chat-status-elapsed" aria-label={t("Activity elapsed time")}>{timer}</time>
     </div>
   </div>
 }

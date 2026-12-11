@@ -13,9 +13,11 @@ import { ModelStorageInline } from "./model-storage-picker"
 import { Onboarding, preparationLabels, type PreparationStep } from "./onboarding"
 import { recordOnboardingCompleted } from "./onboarding-record"
 import { recommendationsSettled, recommendedForYourMachine, useRecommendations } from "./recommendations"
+import { useTranslate } from "../../i18n/language"
 
 /** First run on the service's data: the machine, models already found, and the top recommendations that run well here. */
 export function OnboardingScreen() {
+  const t = useTranslate()
   const session = useSession()
   const complete = useAtomSet(session.completeOnboarding)
   const hardware = useLocalInferenceHardware()
@@ -34,12 +36,12 @@ export function OnboardingScreen() {
   const startupRetry = service?._tag === "Starting" ? service.retry : undefined
   const now = useRetryNowMillis(startupRetry !== undefined)
   const startupAlert = startupRetry
-    ? <ErrorNotice severity="warning" title="Magnitude is having trouble starting" description={formatStartupRetryDescription(startupRetry, now)} />
+    ? <ErrorNotice severity="warning" title={t("Magnitude is having trouble starting")} description={formatStartupRetryDescription(startupRetry, now)} />
     : service?._tag === "Failed"
-      ? <ErrorNotice title="Magnitude’s service couldn’t start" description={service.message}
-          actions={observation.canRetry ? <NoticeAction onClick={() => retryService()}>Retry</NoticeAction> : undefined} />
+      ? <ErrorNotice title={t("Magnitude’s service couldn’t start")} description={service.message}
+          actions={observation.canRetry ? <NoticeAction onClick={() => retryService()}>{t("Retry")}</NoticeAction> : undefined} />
       : service?._tag === "Unreachable"
-        ? <ErrorNotice title="Can’t reach Magnitude" description="This page can’t connect to the Magnitude service and keeps trying." />
+        ? <ErrorNotice title={t("Can’t reach Magnitude")} description={t("This page can’t connect to the Magnitude service and keeps trying.")} />
         : undefined
   const preparation = local?.preparation
   const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`

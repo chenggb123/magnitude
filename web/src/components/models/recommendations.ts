@@ -7,6 +7,7 @@ import { hardwareBenchmarkView, type HardwareBenchmarkView } from "./benchmark"
 import { offeredFromRecommendation, runnableFamily } from "./data"
 import type { OfferedModel } from "./expanding-model"
 import type { RunnableFamily } from "./explore-view"
+import { t } from "../../i18n/language"
 
 export interface OfferedRecommendation {
   readonly recommendation: RecommendedModel
@@ -69,9 +70,9 @@ export const recommendedForYourMachine = (offered: readonly OfferedRecommendatio
     return {
       model: entry.model,
       note: ownedNote
-        ?? (speedUnknown ? (index === 0 ? "Fits this computer; its speed can’t be measured here" : undefined)
-          : belowFloor ? (index === 0 ? "Fastest on this computer" : undefined)
-          : index === 0 ? "Smartest that runs well here" : entry === fastest ? "Fastest" : undefined),
+        ?? (speedUnknown ? (index === 0 ? t("Fits this computer; its speed can’t be measured here") : undefined)
+          : belowFloor ? (index === 0 ? t("Fastest on this computer") : undefined)
+          : index === 0 ? t("Smartest that runs well here") : entry === fastest ? t("Fastest") : undefined),
     }
   })
 }

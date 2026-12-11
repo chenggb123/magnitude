@@ -16,6 +16,7 @@ import { SettingsRow } from "./settings-row"
 import { HuggingFaceLogo } from "./model-logo"
 import { SkeletonLine } from "./page-skeletons"
 import type { CandidateNotice } from "./candidate-errors"
+import { getResolvedLanguage, t, useTranslate } from "../i18n/language"
 
 const failureNotice = (cause: Cause.Cause<unknown>, title: string): NoticeContent => Option.match(Cause.failureOption(cause), {
   onSome: error => ({ title, description: error instanceof HuggingFaceSignInFailed ? error.message : "Couldn’t reach the Magnitude service. Try again." }),
@@ -72,22 +73,23 @@ export function useHuggingFaceSignIn() {
   }
 }
 
-const expiryTime = (expiresAt: number) => new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+const expiryTime = (expiresAt: number) => new Date(expiresAt).toLocaleTimeString(getResolvedLanguage(), { hour: "numeric", minute: "2-digit" })
 
 /** The code to enter on Hugging Face, with Copy and a button that opens the page to enter it on. */
 export function DeviceCodePanel({ code, onCopy, onOpen }: { code: DeviceCode; onCopy: () => Promise<boolean>; onOpen: () => void }) {
+  const t = useTranslate()
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle")
   return <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-900">
-    <p className="m-0 text-xs text-slate-600 dark:text-slate-400">Enter this code on Hugging Face</p>
+    <p className="m-0 text-xs text-slate-600 dark:text-slate-400">{t("Enter this code on Hugging Face")}</p>
     <div className="mt-1.5 flex flex-wrap items-center gap-2">
-      <code aria-label="Hugging Face sign-in code" className="mr-1 select-all font-mono text-2xl font-semibold tracking-[0.15em] text-slate-900 dark:text-slate-100">{code.userCode}</code>
+      <code aria-label={t("Hugging Face sign-in code")} className="mr-1 select-all font-mono text-2xl font-semibold tracking-[0.15em] text-slate-900 dark:text-slate-100">{code.userCode}</code>
       <Button size="sm" variant="outline" onClick={() => void onCopy().then(ok => setCopied(ok ? "copied" : "failed"))}>
-        {copied === "copied" ? <CheckIcon aria-hidden="true" className="text-green-600" /> : <CopyIcon aria-hidden="true" />}{copied === "copied" ? "Copied" : "Copy"}
+        {copied === "copied" ? <CheckIcon aria-hidden="true" className="text-green-600" /> : <CopyIcon aria-hidden="true" />}{copied === "copied" ? t("Copied") : t("Copy")}
       </Button>
-      <Button size="sm" onClick={onOpen}>Open huggingface.co<ArrowUpRightIcon aria-hidden="true" /></Button>
+      <Button size="sm" onClick={onOpen}>{t("Open huggingface.co")}<ArrowUpRightIcon aria-hidden="true" /></Button>
     </div>
-    <p className="mt-1.5 mb-0 text-xs text-slate-500">The code expires at {expiryTime(code.expiresAt)}.</p>
-    {copied === "failed" && <p role="alert" className="mt-1 mb-0 text-xs text-red-700 dark:text-red-300">Couldn’t copy the code. Select it and copy it yourself.</p>}
+    <p className="mt-1.5 mb-0 text-xs text-slate-500">{t("The code expires at")} {expiryTime(code.expiresAt)}.</p>
+    {copied === "failed" && <p role="alert" className="mt-1 mb-0 text-xs text-red-700 dark:text-red-300">{t("Couldn’t copy the code. Select it and copy it yourself.")}</p>}
   </div>
 }
 
@@ -100,7 +102,11 @@ function AccountHint({ account }: { account: HuggingFaceAccount }) {
   </span>
 }
 
-const huggingFaceLabel = <span className="inline-flex items-center gap-1.5">Hugging Face<HuggingFaceLogo className="size-4" /></span>
+/** The account row's name, read while it renders so it follows the window's language. */
+const huggingFaceLabel = () => {
+  const t = useTranslate()
+  return <span className="inline-flex items-center gap-1.5">{t("Hugging Face")}<HuggingFaceLogo className="size-4" /></span>
+}
 
 /** Settings → Hugging Face: the account, with Sign in, Cancel (and the code to enter) while a sign-in waits, or Sign out. */
 export function HuggingFaceRowView({ account, pending, notice, deviceCode, onSignIn, onCancel, onSignOut, onCopyCode, onOpenVerification }: {
@@ -114,15 +120,16 @@ export function HuggingFaceRowView({ account, pending, notice, deviceCode, onSig
   onCopyCode: () => Promise<boolean>
   onOpenVerification: () => void
 }) {
-  if (!Result.isSuccess(account)) return <SettingsRow label={huggingFaceLabel}
+  const t = useTranslate()
+  if (!Result.isSuccess(account)) return <SettingsRow label={huggingFaceLabel()}
     hint={Result.isFailure(account) ? undefined : <SkeletonLine className="h-4 text-xs" width="220px" />}
-    alert={Result.isFailure(account) ? <ErrorNotice title="Couldn’t read your Hugging Face account" description="Check the service in Settings, then try again." /> : undefined} />
+    alert={Result.isFailure(account) ? <ErrorNotice title={t("Couldn’t read your Hugging Face account")} description={t("Check the service in Settings, then try again.")} /> : undefined} />
   const current = account.value
   const code = visibleDeviceCode(current, deviceCode, Date.now())
-  return <SettingsRow label={huggingFaceLabel} hint={<AccountHint account={current} />} alert={notice && <ErrorNotice {...notice} />}
-    control={current._tag === "SignedOut" ? <Button size="sm" variant="outline" disabled={pending} onClick={onSignIn}>Sign in</Button>
-      : current._tag === "SigningIn" ? <Button size="sm" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
-      : <Button size="sm" variant="outline" disabled={pending} onClick={onSignOut}>Sign out</Button>}>
+  return <SettingsRow label={huggingFaceLabel()} hint={<AccountHint account={current} />} alert={notice && <ErrorNotice {...notice} />}
+    control={current._tag === "SignedOut" ? <Button size="sm" variant="outline" disabled={pending} onClick={onSignIn}>{t("Sign in")}</Button>
+      : current._tag === "SigningIn" ? <Button size="sm" variant="outline" disabled={pending} onClick={onCancel}>{t("Cancel")}</Button>
+      : <Button size="sm" variant="outline" disabled={pending} onClick={onSignOut}>{t("Sign out")}</Button>}>
     {Option.isSome(code) && <DeviceCodePanel key={code.value.attemptId} code={code.value} onCopy={onCopyCode} onOpen={onOpenVerification} />}
   </SettingsRow>
 }
@@ -160,15 +167,16 @@ export function HuggingFaceAccessActions({ error, account, starting, onSignIn, o
   onSignIn: () => void
   onRetry: (() => void) | undefined
 }) {
-  const retry = onRetry && <NoticeAction onClick={onRetry}>Try again</NoticeAction>
+  const t = useTranslate()
+  const retry = onRetry && <NoticeAction onClick={onRetry}>{t("Try again")}</NoticeAction>
   if (error.access === "AcceptTerms") return <>
-    <a href={huggingFaceRepositoryUrl(error.repository)} target="_blank" rel="noreferrer" className={linkAction}>Open on Hugging Face<ArrowUpRightIcon aria-hidden="true" className="size-3" /></a>
+    <a href={huggingFaceRepositoryUrl(error.repository)} target="_blank" rel="noreferrer" className={linkAction}>{t("Open on Hugging Face")}<ArrowUpRightIcon aria-hidden="true" className="size-3" /></a>
     {retry}
   </>
   const state = Option.map(account, current => current._tag)
   return <>
     {Option.isSome(account) && account.value._tag === "SigningIn" ? <NoticeAction disabled onClick={onSignIn}>{huggingFaceAccountSummary(account.value)}</NoticeAction>
-      : !Option.contains(state, "SignedIn") && <NoticeAction disabled={starting} onClick={onSignIn}>Sign in</NoticeAction>}
+      : !Option.contains(state, "SignedIn") && <NoticeAction disabled={starting} onClick={onSignIn}>{t("Sign in")}</NoticeAction>}
     {retry}
   </>
 }
@@ -187,6 +195,7 @@ function HuggingFaceAccessNotice({ notice, error, onRetry }: { notice: Candidate
 
 /** A candidate failure with Try again when it may clear, and Hugging Face's sign-in or terms when a gated repository needs them. */
 export function CandidateErrorNotice({ notice, onRetry }: { notice: CandidateNotice; onRetry?: () => void }) {
+  const t = useTranslate()
   if (notice.access) return <HuggingFaceAccessNotice notice={notice} error={notice.access} onRetry={onRetry} />
-  return <ErrorNotice {...notice} actions={notice.retryable && onRetry ? <NoticeAction onClick={onRetry}>Try again</NoticeAction> : undefined} />
+  return <ErrorNotice {...notice} actions={notice.retryable && onRetry ? <NoticeAction onClick={onRetry}>{t("Try again")}</NoticeAction> : undefined} />
 }

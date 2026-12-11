@@ -5,6 +5,7 @@ import { CheckIcon, CopyIcon } from "@phosphor-icons/react"
 import { Button } from "../ui/button"
 import { writeClipboardText } from "../../lib/clipboard"
 import { codeLanguageLabel, highlightCode } from "./code-highlight"
+import { t, useTranslate } from "../../i18n/language"
 
 export const ChatCodeBlock = memo(function ChatCodeBlock({
   code,
@@ -63,7 +64,7 @@ export const ChatCodeBlock = memo(function ChatCodeBlock({
           type="button"
           variant="ghost"
           size="xs"
-          aria-label={copied ? "Code copied" : "Copy code"}
+          aria-label={copied ? t("Code copied") : t("Copy code")}
           onClick={copy}
         >
           {copied ? (
@@ -71,13 +72,13 @@ export const ChatCodeBlock = memo(function ChatCodeBlock({
           ) : (
             <CopyIcon aria-hidden="true" />
           )}
-          {copied ? "Copied" : "Copy"}
+          {copied ? t("Copied") : t("Copy")}
         </Button>
         <span role="status" className="sr-only">
-          {copied ? "Code copied to clipboard" : ""}
+          {copied ? t("Code copied to clipboard") : ""}
         </span>
       </div>
-      <pre tabIndex={0} aria-label={`${codeLanguageLabel(language)} code`}>
+      <pre tabIndex={0} aria-label={t("{value1} code", { value1: codeLanguageLabel(language) })}>
         <code>{highlighted}</code>
       </pre>
     </div>

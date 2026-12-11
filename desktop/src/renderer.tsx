@@ -24,9 +24,9 @@ const observe = <A, I>(schema: Schema.Schema<A, I>, subscribe: (value: (encoded:
 
 const host: ApplicationHost = {
   window: Option.some({ platform: bridge.platform }),
-  appearance: {
-    read: call(() => bridge.getAppearance()),
-    save: preference => call(() => bridge.setAppearance(preference)),
+  viewerPreferences: {
+    read: call(() => bridge.getViewerPreferences()),
+    save: preferences => call(() => bridge.setViewerPreferences(preferences)),
   },
   shell: Option.some({
     actions: observe(HostAction, bridge.actions),

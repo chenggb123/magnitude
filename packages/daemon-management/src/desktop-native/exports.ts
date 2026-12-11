@@ -36,7 +36,7 @@ export { UpdatePreferences, UpdatePreferencesFailed, makeUpdatePreferences } fro
 
 export { previousInstallationUpgrade } from "./previous-installation-live"
 
-export { AppearancePreferences, AppearancePreferencesFailed, makeAppearancePreferences } from "./appearance-preferences"
+export { ViewerPreferences, ViewerPreferencesFailed, makeViewerPreferences, defaultViewerPreferences } from "./viewer-preferences"
 
 export { recoverWindowsUpdateDirectory, WindowsUpdateDirectoryFailed } from "./windows-update-directory"
 

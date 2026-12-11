@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { MESSAGE_CHARS, PASTE_TOO_LONG, noticeAfterEdit, pasteTooLong } from "./paste"
+import { MESSAGE_CHARS, PASTE_TOO_LONG, noticeAfterEdit, pasteTooLong, pasteTooLongNotice } from "./paste"
 
 describe("pasting into a message", () => {
   it("refuses a paste that would overrun the message, such as 2,347,627 characters, rather than cutting it", () => {
     expect(pasteTooLong("", 0, 0, "x".repeat(2_347_627))).toBe(true)
-    expect(PASTE_TOO_LONG).toContain("1,048,576")
+    expect(pasteTooLongNotice()).toContain("1,048,576")
   })
 
   it("counts the text already there, less what the paste replaces", () => {

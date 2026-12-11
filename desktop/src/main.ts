@@ -16,7 +16,7 @@ import { PreparedUpdateInstaller, reconcilePreparedUpdate, recordStartupFailure,
 import { isNewerVersion } from "@magnitudedev/release"
 import { LINUX_DESKTOP_EXECUTABLE_PATH } from "@magnitudedev/release/executables"
 import { ReleaseTarget, UpdateClientMetadata } from "@magnitudedev/release/hosted-update"
-import { makeAppearancePreferences, makeUpdatePreferences, UpdatePreferences } from "@magnitudedev/daemon-management/desktop-native"
+import { defaultViewerPreferences, makeUpdatePreferences, makeViewerPreferences, UpdatePreferences } from "@magnitudedev/daemon-management/desktop-native"
 import { readUpdateConfiguration, isUpdateAcceptanceBuild } from "./update-config"
 import { NativeTrayFactory, NativeTrayFailed, TrayOwner, TrayOwnerLive, type TrayMenu } from "./tray-owner"
 import { CommandExecutor, FetchHttpClient } from "@effect/platform"
@@ -123,10 +123,10 @@ const program = Effect.scoped(Effect.gen(function* () {
     }
   }
   const preferenceWrites = yield* Effect.makeSemaphore(1)
-  const appearance = yield* makeAppearancePreferences(dataDir).pipe(Effect.provide(NodeContext.layer))
-  const initialAppearance = yield* appearance.read.pipe(Effect.catchAll(error =>
-    Effect.logWarning(error.message).pipe(Effect.as("system" as const))))
-  nativeTheme.themeSource = initialAppearance
+  const viewerPreferences = yield* makeViewerPreferences(dataDir).pipe(Effect.provide(NodeContext.layer))
+  const initialPreferences = yield* viewerPreferences.read.pipe(Effect.catchAll(error =>
+    Effect.logWarning(error.message).pipe(Effect.as(defaultViewerPreferences))))
+  nativeTheme.themeSource = initialPreferences.appearance
   // A system shutdown can end our process before asynchronous cleanup finishes.
   // Never veto it; native lifetime containment remains the hard fallback.
   if (process.platform !== "win32") {
@@ -484,11 +484,11 @@ const program = Effect.scoped(Effect.gen(function* () {
     Observe: () => snapshots,
     Actions: () => hostActions.subscribe,
     PresentModel: value => Ref.set(model, value).pipe(Effect.zipRight(refreshTray), Effect.as({})),
-    GetAppearance: () => appearance.read.pipe(Effect.tapError(() => Effect.sync(() => { nativeTheme.themeSource = "system" })),
-      Effect.mapError(connectionError), Effect.tap(preference =>
-      Effect.sync(() => { nativeTheme.themeSource = preference }))),
-    SetAppearance: ({ preference }) => preferenceWrites.withPermits(1)(appearance.write(preference)).pipe(Effect.tapError(Effect.logError), Effect.mapError(connectionError),
-      Effect.tap(() => Effect.sync(() => { nativeTheme.themeSource = preference })), Effect.as({})),
+    GetViewerPreferences: () => viewerPreferences.read.pipe(Effect.tapError(() => Effect.sync(() => { nativeTheme.themeSource = "system" })),
+      Effect.mapError(connectionError), Effect.tap(preferences =>
+      Effect.sync(() => { nativeTheme.themeSource = preferences.appearance }))),
+    SetViewerPreferences: preferences => preferenceWrites.withPermits(1)(viewerPreferences.write(preferences)).pipe(Effect.tapError(Effect.logError), Effect.mapError(connectionError),
+      Effect.tap(() => Effect.sync(() => { nativeTheme.themeSource = preferences.appearance })), Effect.as({})),
     Retry: () => service.retry.pipe(Effect.as({})),
     ResolveQuitFailure: ({ decision }) => Ref.getAndSet(pendingQuitDecision, Option.none()).pipe(
       Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: pending => Deferred.succeed(pending, decision) })), Effect.as({})),

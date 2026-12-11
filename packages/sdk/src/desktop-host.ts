@@ -17,6 +17,17 @@ export {
 export const AppearancePreference = Schema.Literal("system", "light", "dark")
 export type AppearancePreference = typeof AppearancePreference.Type
 
+/** The viewer's language, or the system's own. `en` and `zh-CN` are the languages the interface speaks. */
+export const LanguagePreference = Schema.Literal("system", "en", "zh-CN")
+export type LanguagePreference = typeof LanguagePreference.Type
+
+/** The viewer's own preferences for this window: how it looks and which language it speaks. */
+export const ViewerPreferences = Schema.Struct({
+  appearance: AppearancePreference,
+  language: LanguagePreference,
+})
+export type ViewerPreferences = typeof ViewerPreferences.Type
+
 export const ApplicationUpdateAction = Schema.Literal("status", "check", "download", "install", "discard", "pin", "unpin")
 export type ApplicationUpdateAction = typeof ApplicationUpdateAction.Type
 export class ApplicationUpdateControlFailed extends Schema.TaggedError<ApplicationUpdateControlFailed>()("ApplicationUpdateControlFailed", { message: Schema.String }) {}

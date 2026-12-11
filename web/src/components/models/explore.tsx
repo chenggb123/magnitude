@@ -21,6 +21,7 @@ import {
   type Recommendation,
   type RecommendationsView,
 } from "./recommendations"
+import { t, useTranslate } from "../../i18n/language"
 
 /** Consecutive pages with zero runnable models before auto-pagination pauses for an explicit click. */
 const MAX_AUTO_EMPTY_PAGES = 2
@@ -398,16 +399,17 @@ interface ExploreProps {
  * then replaced); if nothing is listed within half a minute, the request failed and it offers Download again.
  */
 function DownloadButton({ size, contents, disabled, start }: { size: number; contents: string | null; disabled: boolean; start: () => void }) {
+  const t = useTranslate()
   const [starting, setStarting] = useState(false)
   useEffect(() => {
     if (!starting) return
     const timer = setTimeout(() => setStarting(false), 30_000)
     return () => clearTimeout(timer)
   }, [starting])
-  if (starting) return <Button disabled><CircleNotchIcon className="motion-safe:animate-spin" />Starting…</Button>
+  if (starting) return <Button disabled><CircleNotchIcon className="motion-safe:animate-spin" />{t("Starting…")}</Button>
   return <span className="flex items-center gap-3">
     {contents && <span className="text-xs text-slate-500">{contents}</span>}
-    <Button disabled={disabled} onClick={() => { setStarting(true); start() }}><DownloadSimpleIcon />Download {formatStorageSize(size)}</Button>
+    <Button disabled={disabled} onClick={() => { setStarting(true); start() }}><DownloadSimpleIcon />{t("Download")} {formatStorageSize(size)}</Button>
   </span>
 }
 
@@ -459,7 +461,7 @@ export function useDownload(
     const existing = byId.get(quant.key)
     const transfer = existing ? transferOf(existing) : undefined
     if (transfer) return <Button disabled><CircleNotchIcon className="motion-safe:animate-spin" />{transferLabel(transfer).text}</Button>
-    if (existing && onThisComputer(existing)) return <Button disabled variant="outline"><CheckIcon />Downloaded</Button>
+    if (existing && onThisComputer(existing)) return <Button disabled variant="outline"><CheckIcon />{t("Downloaded")}</Button>
     const choice = effectiveContextChoice(quant, contextSelections)
     const downloadable = quant.fits || (choice._tag === "Fixed" && quant.tightFitContext != null)
     const context = choice._tag === "Fixed" ? Option.some(choice) : Option.none<ContextChoice>()
@@ -473,9 +475,10 @@ export function useDownload(
 
 /** A catalog model's drafter, which comes with it: named beside its download, with the bytes it adds. */
 function CatalogDrafter({ drafter }: { drafter: NonNullable<OfferedModel["drafter"]> }) {
-  return <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400" title="A drafter is a small model that drafts tokens ahead to speed up replies.">
+  const t = useTranslate()
+  return <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400" title={t("A drafter is a small model that drafts tokens ahead to speed up replies.")}>
     <LightningIcon weight="fill" className="size-3.5 text-amber-500" />
-    <span>Using <span className="font-medium text-slate-800 dark:text-slate-200">{drafter.method} drafter</span></span>
+    <span>{t("Using")} <span className="font-medium text-slate-800 dark:text-slate-200">{t("{method} drafter", { method: drafter.method })}</span></span>
     {drafter.sizeBytes > 0 && <span className="text-slate-500">· {formatStorageSize(drafter.sizeBytes)}</span>}
   </span>
 }
@@ -490,7 +493,7 @@ const drafterFor = (selections: Readonly<Record<string, DrafterSelection>>, sele
     : quant.drafterTarget
       ? <DrafterSection key={quant.key} target={quant.drafterTarget} selection={selections[quant.key] ?? AUTO_DRAFTER} onSelect={selection => select(quant.key, selection)} />
       : model.checking
-        ? <span role="status" className="flex items-center gap-1.5 text-xs text-slate-500"><CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />Finding a drafter…</span>
+        ? <span role="status" className="flex items-center gap-1.5 text-xs text-slate-500"><CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />{t("Finding a drafter…")}</span>
         : null
 
 /** Context selector beside Drafter in an opened Explore card. */
@@ -525,7 +528,7 @@ const noticeFor = (selections: Readonly<Record<string, ContextChoice>>) =>
     if (choice._tag !== "Fixed") return null
     return (
       <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">
-        {formatContext(choice.tokens)} context selected so {quant.name} fits on this computer.
+        {formatContext(choice.tokens)} {t("context selected so")} {quant.name} {t("fits on this computer.")}
       </p>
     )
   }

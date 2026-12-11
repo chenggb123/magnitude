@@ -5,6 +5,7 @@ import type { InferenceModel, ReasoningEffort, ResponseReasoningEffort } from "@
 import { reasoningEffortFor, reasoningLevels } from "@magnitudedev/client-common"
 import { CheckIcon } from "@phosphor-icons/react"
 import { NamedLogo, labForName } from "../model-logo"
+import { useTranslate } from "../../i18n/language"
 
 /** One model the picker offers: what it is called, the context it is served at here, and what else to know about it. */
 export interface PickerModel {
@@ -38,6 +39,7 @@ export function ModelPicker({ models, model, name, selected, onModel, onEffort, 
   onEffort: (effort: ReasoningEffort) => void
   onManage: () => void
 }) {
+  const t = useTranslate()
   const [open, setOpen] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   const levels = reasoningLevels(model)
@@ -61,7 +63,7 @@ export function ModelPicker({ models, model, name, selected, onModel, onEffort, 
     rows[index === -1 ? 0 : (index + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length]?.focus()
   }
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Popover.Trigger disabled={models.length === 0} aria-label={`Model and thinking: ${name}${suffix ? `, ${suffix}` : ""}`}
+    <Popover.Trigger disabled={models.length === 0} aria-label={t("Model and thinking: {name}{value2}", { name: name, value2: suffix ? `, ${suffix}` : "" })}
       className="model-picker-trigger">
       {model && <NamedLogo name={model.name} lab={labForName(model.name)} className="size-3 shrink-0" />}
       <span className="truncate">{name}</span>
@@ -71,13 +73,13 @@ export function ModelPicker({ models, model, name, selected, onModel, onEffort, 
       <Popover.Positioner side="top" align="end" sideOffset={6} className="isolate z-50">
         <Popover.Popup className="chat-popover w-80" onKeyDown={onKeyDown}>
           {levels.length > 0 && <div className="model-picker-thinking">
-            <span>Thinking</span>
-            <div role="radiogroup" aria-label="Thinking level" className="model-picker-levels">
+            <span>{t("Thinking")}</span>
+            <div role="radiogroup" aria-label={t("Thinking level")} className="model-picker-levels">
               {levels.map(level => <button key={level.value} type="button" role="radio" aria-checked={level.value === effort}
                 onClick={() => onEffort(level.value)}>{level.label}</button>)}
             </div>
           </div>}
-          <div ref={list} role="listbox" aria-label="Model" className="chat-popover-list">
+          <div ref={list} role="listbox" aria-label={t("Model")} className="chat-popover-list">
             {models.map(entry => {
               const current = entry.model.id === model?.id
               return <button key={entry.model.id} type="button" role="option" aria-selected={current}
@@ -93,7 +95,7 @@ export function ModelPicker({ models, model, name, selected, onModel, onEffort, 
               </button>
             })}
           </div>
-          <button type="button" className="model-picker-manage" onClick={() => { setOpen(false); onManage() }}>Manage models…</button>
+          <button type="button" className="model-picker-manage" onClick={() => { setOpen(false); onManage() }}>{t("Manage models…")}</button>
         </Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>

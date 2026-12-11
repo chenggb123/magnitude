@@ -48,9 +48,9 @@ export const clientServicesLayer = (
 /** A client with no application host, such as the CLI: no window, shell, or desktop controls. */
 export const hostlessApplication: ApplicationHost = {
   window: Option.none(),
-  appearance: {
-    read: Effect.succeed("system"),
-    save: () => Effect.fail(new ApplicationHostFailed({ message: "Appearance can't be saved here." })),
+  viewerPreferences: {
+    read: Effect.succeed({ appearance: "system" as const, language: "system" as const }),
+    save: () => Effect.fail(new ApplicationHostFailed({ message: "Preferences can't be saved here." })),
   },
   shell: Option.none(),
 }

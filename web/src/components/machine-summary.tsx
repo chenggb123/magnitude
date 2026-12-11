@@ -4,6 +4,7 @@ import type { LocalInferenceHardware } from "@magnitudedev/sdk"
 import { deriveHardwareRoles } from "@magnitudedev/client-common"
 import { CaretDownIcon, CaretRightIcon, LaptopIcon, DesktopTowerIcon, ComputerTowerIcon, HardDrivesIcon, MonitorIcon, CpuIcon, GraphicsCardIcon, MemoryIcon } from "@phosphor-icons/react"
 import { hardwareDetails } from "./hardware-details"
+import { useTranslate } from "../i18n/language"
 
 const GiB = 1024 ** 3
 const capacity = (bytes: number) => `${Number((bytes / GiB).toFixed(1))} GiB`
@@ -16,6 +17,7 @@ export function HardwareSummary({
   expanded?: boolean
   onExpandedChange?: (expanded: boolean) => void
 }) {
+  const t = useTranslate()
   const [localOpen, setLocalOpen] = useState(false)
   const open = expanded ?? localOpen
   const setOpen = onExpandedChange ?? setLocalOpen
@@ -66,7 +68,7 @@ export function HardwareSummary({
     }
   })
   return (
-    <section aria-label={`Your machine: ${machine}`} className="mb-5">
+    <section aria-label={t("Your machine: {machine}", { machine: machine })} className="mb-5">
       <button
         type="button"
         aria-expanded={open}
@@ -75,11 +77,11 @@ export function HardwareSummary({
         className="flex w-full items-center gap-3 rounded py-1 text-left text-xs text-slate-500 outline-none hover:text-slate-700 focus-visible:ring-2 focus-visible:ring-slate-400/30 dark:text-slate-400 dark:hover:text-slate-200"
       >
         <Icon
-          aria-label={`${details.category} icon`}
+          aria-label={t("{value1} icon", { value1: details.category })}
           className="size-4 shrink-0"
         />
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span>Your machine:</span>
+          <span>{t("Your machine:")}</span>
           <span className="font-medium text-slate-700 dark:text-slate-300">
             {machine}
           </span>
@@ -88,12 +90,12 @@ export function HardwareSummary({
           <span aria-hidden="true">·</span>
           <span>
             {capacity(value.totalSystemMemoryBytes)}{" "}
-            {unified ? "unified memory" : "RAM"}
+            {unified ? "unified memory" : t("RAM")}
           </span>
           {details.cpuInference && (
             <>
               <span aria-hidden="true">·</span>
-              <span>CPU inference</span>
+              <span>{t("CPU inference")}</span>
             </>
           )}
         </span>
@@ -114,7 +116,7 @@ export function HardwareSummary({
                 <div key={group.label} className="flex items-center gap-4 text-xs">
                   <dt className="flex w-[76px] shrink-0 items-center gap-2 text-slate-500">
                     <group.Icon className="size-3.5 shrink-0" />
-                    {group.label}
+                    {t(group.label)}
                   </dt>
                   <dd className="shrink-0 whitespace-nowrap text-[13px] font-medium text-slate-800 dark:text-slate-200">{group.name}</dd>
                   <dd className="flex items-center gap-4 whitespace-nowrap">
@@ -134,9 +136,11 @@ export function HardwareSummary({
     </section>
   )
 }
+/** A spec sheet's labels are machine values and stay so; only what it reads as is translated here. */
 function HardwareSpec({ detail }: { detail: string }) {
+  const t = useTranslate()
   const parts = /^(\d[\d,.]*(?:\s(?:GB\/s|GiB|GB|TB|GHz|MHz))?)\s(.+)$/.exec(detail)
   return parts ? (
-    <span className="text-slate-500 dark:text-slate-400"><span className="font-medium tabular-nums text-slate-700 dark:text-slate-300">{parts[1]}</span>{" "}{parts[2]}</span>
-  ) : <span className="text-slate-500 dark:text-slate-400">{detail}</span>
+    <span className="text-slate-500 dark:text-slate-400"><span className="font-medium tabular-nums text-slate-700 dark:text-slate-300">{parts[1]}</span>{" "}{t(parts[2]!)}</span>
+  ) : <span className="text-slate-500 dark:text-slate-400">{t(detail)}</span>
 }

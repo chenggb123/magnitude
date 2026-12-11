@@ -4,11 +4,13 @@ import { Option } from "effect"
 import { useAgentClient } from "@magnitudedev/client-common"
 import type { SessionId } from "@magnitudedev/sdk"
 import { CHAT_TITLE_MAX_LENGTH, renameOf } from "./rename"
+import { useTranslate } from "../../i18n/language"
 
 const TITLE_CLASS = "min-w-0 font-heading text-[17px] font-semibold leading-7 tracking-tight"
 
 /** The open chat's title above its transcript; double-clicking it renames the chat in place. */
 export function ChatTitle({ chat }: { chat: { readonly id: SessionId; readonly title: string } | null }) {
+  const t = useTranslate()
   const client = useAgentClient()
   const rename = useAtomSet(client.Chat.RenameChat)
   const [editing, setEditing] = useState<{ readonly chatId: SessionId; readonly from: string; readonly title: string } | null>(null)
@@ -19,7 +21,7 @@ export function ChatTitle({ chat }: { chat: { readonly id: SessionId; readonly t
   }
   if (current !== null) return <input
     autoFocus
-    aria-label="Chat name"
+    aria-label={t("Chat name")}
     maxLength={CHAT_TITLE_MAX_LENGTH}
     value={current.title}
     onFocus={(event) => event.currentTarget.select()}
@@ -32,7 +34,7 @@ export function ChatTitle({ chat }: { chat: { readonly id: SessionId; readonly t
     className={`${TITLE_CLASS} -mx-1.5 min-w-16 max-w-full rounded-md [field-sizing:content] border border-blue-500 bg-transparent px-1.5 outline-none`}
   />
   return <h1
-    title={chat ? "Double-click to rename" : undefined}
+    title={chat ? t("Double-click to rename") : undefined}
     onDoubleClick={() => { if (chat) setEditing({ chatId: chat.id, from: chat.title, title: chat.title }) }}
     className={`${TITLE_CLASS} truncate border border-transparent ${chat ? "cursor-default select-none" : ""}`}
   >

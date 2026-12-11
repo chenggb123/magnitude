@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { Array, Option } from "effect"
 import type { NetworkAccessSettings } from "@magnitudedev/sdk"
 import { ErrorNotice, NoticeAction } from "./error-notice"
+import { useTranslate } from "../i18n/language"
 
 type NetworkReach = Pick<NetworkAccessSettings, "enabled" | "bind" | "reachableAddresses">
 
@@ -27,10 +28,11 @@ export function RestartNotice({ reason, canRestart, failed, restarting, onRestar
   readonly onRestart: () => void
   readonly children?: ReactNode
 }) {
+  const t = useTranslate()
   return <ErrorNotice severity={failed ? "error" : "info"}
-    title={failed ? "Magnitude couldn’t restart" : "Restart to apply your changes"}
+    title={failed ? t("Magnitude couldn’t restart") : t("Restart to apply your changes")}
     description={canRestart ? reason : `${reason} Restart the Magnitude server to apply them.`}
-    actions={canRestart ? <NoticeAction disabled={restarting} onClick={onRestart}>Restart Magnitude</NoticeAction> : undefined}>
+    actions={canRestart ? <NoticeAction disabled={restarting} onClick={onRestart}>{t("Restart Magnitude")}</NoticeAction> : undefined}>
     {children}
   </ErrorNotice>
 }
