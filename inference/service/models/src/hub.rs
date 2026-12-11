@@ -56,10 +56,6 @@ impl HubRepository {
 }
 
 impl HubSource {
-    /// The hub a repository the catalog does not name is read from: a pasted reference or an added
-    /// folder is Hugging Face's until a viewer prefers otherwise.
-    pub(crate) const UNLISTED: Self = Self::HuggingFace;
-
     /// The branch a repository is read from when a lock names no commit.
     pub(crate) fn default_branch(self) -> &'static str {
         match self {
@@ -77,6 +73,47 @@ impl HubSource {
         match self {
             Self::HuggingFace => (40..=64).contains(&value.len()) && hex,
             Self::ModelScope => (7..=64).contains(&value.len()) && hex,
+        }
+    }
+}
+
+/// Where a search looks first, and where a repository the catalog does not name comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+pub enum HubPreference {
+    /// ModelScope, and Hugging Face when ModelScope cannot answer.
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "modelscope")]
+    ModelScope,
+    #[serde(rename = "huggingFace")]
+    HuggingFace,
+}
+
+impl Default for HubPreference {
+    fn default() -> Self {
+        Self::Auto
+    }
+}
+
+impl HubPreference {
+    /// The hub a search asks, when it asks one at all.
+    pub(crate) fn search_source(self) -> Option<HubSource> {
+        match self {
+            Self::Auto | Self::ModelScope => Some(HubSource::ModelScope),
+            Self::HuggingFace => Some(HubSource::HuggingFace),
+        }
+    }
+
+    /// Whether the other hub is asked when this one cannot answer.
+    pub(crate) fn falls_back(self) -> bool {
+        matches!(self, Self::Auto)
+    }
+
+    /// The hub a repository the catalog does not name is read from.
+    pub(crate) fn unlisted(self) -> HubSource {
+        match self {
+            Self::Auto | Self::ModelScope => HubSource::ModelScope,
+            Self::HuggingFace => HubSource::HuggingFace,
         }
     }
 }

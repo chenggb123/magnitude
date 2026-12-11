@@ -21,6 +21,7 @@ pub mod gguf;
 mod header_cache;
 mod http_tls;
 mod hub;
+pub use hub::HubPreference;
 mod hugging_face;
 mod identity;
 mod inventory;

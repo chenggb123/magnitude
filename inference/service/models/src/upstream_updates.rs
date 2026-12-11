@@ -514,6 +514,7 @@ mod tests {
         )
         .expect("config");
         config.hub_endpoint = Some(endpoint);
+        config.hub_preference = crate::hub::HubPreference::HuggingFace;
         let store = ManagedModelStore::open_unbounded(config).await.expect("store");
         (temporary, Arc::new(store))
     }

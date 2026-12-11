@@ -265,6 +265,8 @@ pub struct InventoryConfig {
     pub catalog_header_digests: BTreeMap<String, String>,
     pub header_seed: Option<Arc<dyn crate::HeaderSeed>>,
     pub hub_endpoint: Option<String>,
+    /// Where a search looks first; ModelScope unless the service is told otherwise.
+    pub hub_preference: crate::hub::HubPreference,
     pub architectures: RecognizedArchitectures,
     pub header_cache_capacity: u64,
     /// The threads root scans may run at once: the service's share of the machine for
@@ -372,6 +374,7 @@ impl InventoryConfig {
             header_seed: None,
             architectures: RecognizedArchitectures::default(),
             hub_endpoint: None,
+            hub_preference: crate::hub::HubPreference::default(),
             header_cache_capacity: crate::header_cache::HEADER_CAPACITY_BYTES,
             scan_threads: std::num::NonZeroUsize::MIN,
         })
@@ -1089,6 +1092,12 @@ impl ManagedModelStore {
             .and_then(|credentials| credentials.hugging_face.clone())
     }
 
+    /// Where a search looks first, and where a repository the catalog does not name comes from.
+    #[must_use]
+    pub(crate) fn hub_preference(&self) -> crate::hub::HubPreference {
+        self.config.hub_preference
+    }
+
     /// The hub `repository` is read from and the endpoint remote reads address it at.
     pub(crate) fn hub_route(&self, repository: &str) -> (crate::hub::HubSource, String) {
         let source = self.hub_source(repository);
@@ -1107,7 +1116,7 @@ impl ManagedModelStore {
             .repositories
             .get(repository)
             .copied()
-            .unwrap_or(crate::hub::HubSource::UNLISTED)
+            .unwrap_or_else(|| self.config.hub_preference.unlisted())
     }
 
     /// The token presented on `source`'s requests, when one is configured for it.

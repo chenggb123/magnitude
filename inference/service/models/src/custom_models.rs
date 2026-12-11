@@ -2335,6 +2335,7 @@ mod tests {
             let mut config =
                 InventoryConfig::with_roots(store.clone(), root.join("cache")).unwrap();
             config.hub_endpoint = Some(endpoint);
+            config.hub_preference = crate::hub::HubPreference::HuggingFace;
             config.catalog_models = catalog.clone();
             config.catalog_header_digests = header_digests;
             config.architectures = crate::test_gguf::engine_architectures();
