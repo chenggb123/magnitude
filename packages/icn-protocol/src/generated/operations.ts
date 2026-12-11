@@ -212,6 +212,27 @@ export const checkHuggingFaceRepositoryOperation = {
   payloadRequired: true,
 } as const
 
+export const configureHubPreferenceOperation = {
+  operationId: "configureHubPreference",
+  transport: "http",
+  method: "PUT",
+  path: "/api/v1/sources/preference",
+  group: "hugging-face",
+  successes: [{ status: 204, schema: S.Void }],
+  errors: [
+    {
+      status: 500,
+      schema: S.suspend((): S.Schema<Schemas.ErrorResponse, Schemas.ErrorResponseEncoded> => Schemas.ErrorResponse),
+      mediaType: "application/json",
+    },
+  ],
+  payload: S.suspend(
+    (): S.Schema<Schemas.HubSourcePreference, Schemas.HubSourcePreferenceEncoded> => Schemas.HubSourcePreference,
+  ),
+  payloadMediaType: "application/json",
+  payloadRequired: true,
+} as const
+
 export const configureHuggingFaceCredentialOperation = {
   operationId: "configureHuggingFaceCredential",
   transport: "http",
@@ -269,6 +290,32 @@ export const configureLocalModelsOperation = {
   payload: S.suspend(
     (): S.Schema<Schemas.LocalModelsConfiguration, Schemas.LocalModelsConfigurationEncoded> =>
       Schemas.LocalModelsConfiguration,
+  ),
+  payloadMediaType: "application/json",
+  payloadRequired: true,
+} as const
+
+export const configureModelScopeCredentialOperation = {
+  operationId: "configureModelScopeCredential",
+  transport: "http",
+  method: "PUT",
+  path: "/api/v1/sources/model-scope/credential",
+  group: "hugging-face",
+  successes: [{ status: 204, schema: S.Void }],
+  errors: [
+    {
+      status: 400,
+      schema: S.suspend((): S.Schema<Schemas.ErrorResponse, Schemas.ErrorResponseEncoded> => Schemas.ErrorResponse),
+      mediaType: "application/json",
+    },
+    {
+      status: 500,
+      schema: S.suspend((): S.Schema<Schemas.ErrorResponse, Schemas.ErrorResponseEncoded> => Schemas.ErrorResponse),
+      mediaType: "application/json",
+    },
+  ],
+  payload: S.suspend(
+    (): S.Schema<Schemas.ModelScopeCredential, Schemas.ModelScopeCredentialEncoded> => Schemas.ModelScopeCredential,
   ),
   payloadMediaType: "application/json",
   payloadRequired: true,

@@ -1633,6 +1633,10 @@ export const HealthResponse = S.Struct({
 export type HealthResponse = S.Schema.Type<typeof HealthResponse>
 export type HealthResponseEncoded = S.Schema.Encoded<typeof HealthResponse>
 
+export const HubSourcePreference = S.Union(S.Literal("auto"), S.Literal("modelscope"), S.Literal("huggingFace"))
+export type HubSourcePreference = S.Schema.Type<typeof HubSourcePreference>
+export type HubSourcePreferenceEncoded = S.Schema.Encoded<typeof HubSourcePreference>
+
 export const HuggingFaceAccess = S.Union(S.Literal("SignIn"), S.Literal("AcceptTerms"))
 export type HuggingFaceAccess = S.Schema.Type<typeof HuggingFaceAccess>
 export type HuggingFaceAccessEncoded = S.Schema.Encoded<typeof HuggingFaceAccess>
@@ -3038,6 +3042,12 @@ export const ModelRootKind = S.Union(
 )
 export type ModelRootKind = S.Schema.Type<typeof ModelRootKind>
 export type ModelRootKindEncoded = S.Schema.Encoded<typeof ModelRootKind>
+
+export const ModelScopeCredential = S.Struct({
+  token: S.optionalWith(S.String, { exact: true, as: "Option" }),
+})
+export type ModelScopeCredential = S.Schema.Type<typeof ModelScopeCredential>
+export type ModelScopeCredentialEncoded = S.Schema.Encoded<typeof ModelScopeCredential>
 
 export const ModelStoppingAllocation = S.Union(
   S.extend(

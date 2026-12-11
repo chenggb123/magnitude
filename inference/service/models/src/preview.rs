@@ -498,6 +498,30 @@ impl HuggingFaceModelCatalog for HuggingFaceDiscovery {
             Ok(())
         })
     }
+
+    fn configure_model_scope_credential(
+        &self,
+        credential: magnitude_service_contracts::ModelScopeCredential,
+    ) -> BoxFuture<'_, Result<(), InventoryError>> {
+        Box::pin(async move {
+            self.models.configure_model_scope_token(credential.token)?;
+            // Search rows hold what this credential could read; the next search reads again.
+            self.searches.lock().await.clear();
+            Ok(())
+        })
+    }
+
+    fn configure_hub_preference(
+        &self,
+        preference: magnitude_service_contracts::HubSourcePreference,
+    ) -> BoxFuture<'_, Result<(), InventoryError>> {
+        Box::pin(async move {
+            self.models.configure_hub_preference(hub_preference(preference))?;
+            // A page's rows came from the other hub; the next search asks the chosen one.
+            self.searches.lock().await.clear();
+            Ok(())
+        })
+    }
 }
 
 /// One page of ModelScope's search, most downloaded first: its OpenAPI lists GGUF repositories
@@ -767,6 +791,19 @@ fn hub_repository_cache_key(
 ) -> String {
     let (source, endpoint) = models.hub_route(&request.repository);
     repository_cache_key(&format!("{endpoint}:{source:?}"), request)
+}
+
+/// The store's preference for the wire's.
+fn hub_preference(preference: magnitude_service_contracts::HubSourcePreference) -> crate::hub::HubPreference {
+    match preference {
+        magnitude_service_contracts::HubSourcePreference::Auto => crate::hub::HubPreference::Auto,
+        magnitude_service_contracts::HubSourcePreference::ModelScope => {
+            crate::hub::HubPreference::ModelScope
+        }
+        magnitude_service_contracts::HubSourcePreference::HuggingFace => {
+            crate::hub::HubPreference::HuggingFace
+        }
+    }
 }
 
 pub struct PreparedPreview {

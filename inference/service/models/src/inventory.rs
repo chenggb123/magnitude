@@ -458,6 +458,8 @@ pub struct ManagedModelStore {
     pub(crate) volume: Arc<crate::download::VolumeWrites>,
     pub(crate) client: HFClient,
     hub_credentials: Arc<RwLock<HubCredentials>>,
+    /// Where searches look first, which a viewer may change while the store runs.
+    hub_preference: Arc<RwLock<crate::hub::HubPreference>>,
     /// Which hub publishes each catalog repository, and the one an unlisted repository uses.
     hubs: Arc<CatalogHubs>,
     pub(crate) http: reqwest::Client,
@@ -536,6 +538,7 @@ impl Clone for ManagedModelStore {
             volume: Arc::clone(&self.volume),
             client: self.client.clone(),
             hub_credentials: Arc::clone(&self.hub_credentials),
+            hub_preference: Arc::clone(&self.hub_preference),
             hubs: Arc::clone(&self.hubs),
             http: self.http.clone(),
             models: Arc::clone(&self.models),
@@ -749,12 +752,14 @@ impl ManagedModelStore {
             .map_err(io_error)?;
             let legacy_package_aliases = crate::catalog::load_legacy_package_aliases(&config.root);
             let local_models = Arc::new(RwLock::new(config.local_models.clone()));
+            let config_preference = config.hub_preference;
             let manager = Self {
                 volume: Arc::new(crate::download::VolumeWrites::new(download_space)),
                 download_slots: Arc::new(tokio::sync::Semaphore::new(config.max_concurrent_downloads)),
                 config,
                 client,
                 hub_credentials: Arc::new(RwLock::new(HubCredentials::default())),
+                hub_preference: Arc::new(RwLock::new(config_preference)),
                 hubs: Arc::new(catalog_hubs()),
                 http,
                 models: Arc::new(RwLock::new(BTreeMap::new())),
@@ -1094,8 +1099,24 @@ impl ManagedModelStore {
 
     /// Where a search looks first, and where a repository the catalog does not name comes from.
     #[must_use]
-    pub(crate) fn hub_preference(&self) -> crate::hub::HubPreference {
-        self.config.hub_preference
+    pub fn hub_preference(&self) -> crate::hub::HubPreference {
+        self.hub_preference
+            .read()
+            .map(|preference| *preference)
+            .unwrap_or_default()
+    }
+
+    /// Replaces where searches look first; every clone of this store shares it.
+    pub fn configure_hub_preference(
+        &self,
+        preference: crate::hub::HubPreference,
+    ) -> Result<(), InventoryError> {
+        *self
+            .hub_preference
+            .write()
+            .map_err(|_| InventoryError::Internal("hub preference lock poisoned".to_owned()))? =
+            preference;
+        Ok(())
     }
 
     /// The hub `repository` is read from and the endpoint remote reads address it at.
@@ -1116,7 +1137,7 @@ impl ManagedModelStore {
             .repositories
             .get(repository)
             .copied()
-            .unwrap_or_else(|| self.config.hub_preference.unlisted())
+            .unwrap_or_else(|| self.hub_preference().unlisted())
     }
 
     /// The token presented on `source`'s requests, when one is configured for it.

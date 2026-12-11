@@ -13,12 +13,12 @@ pub use schema::{
     HardwareExecutorAvailability, HardwareFormFactor, HardwareGrant, HardwareHostRam,
     HardwareInterconnect, HardwareMachineIdentity, HardwarePhysicalDevice,
     HardwarePhysicalDeviceId, HardwareReportedBy, HardwareSnapshot,
-    HardwareStore, HardwareTransferPath, HardwareVolume, HardwareVolumeRole, HuggingFaceAccess,
+    HardwareStore, HardwareTransferPath, HardwareVolume, HardwareVolumeRole, HubSourcePreference, HuggingFaceAccess,
     HuggingFaceBaseRelation, HuggingFaceCredential, HuggingFaceModelBase,
     HuggingFaceModelSearchRequest, HuggingFaceModelSearchResult, HuggingFaceModelSearchResults,
     HuggingFaceRecommendedVersion, HuggingFaceRepositoryCheck, HuggingFaceRepositoryCheckRequest,
     HuggingFaceRepositoryFile, HuggingFaceRepositoryRequest, HuggingFaceRepositorySnapshot,
-    MemoryDomainId, SetHardwareDevicesRequest,
+    MemoryDomainId, ModelScopeCredential, SetHardwareDevicesRequest,
 };
 
 /// The inventory contract types, in a module of their own for the lint their
@@ -543,6 +543,31 @@ mod schema {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "openapi", schema(nullable = false))]
         pub next_cursor: Option<String>,
+    }
+
+    /// Where a search looks first, and where a repository the catalog does not name comes from.
+    #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    pub enum HubSourcePreference {
+        /// ModelScope, and Hugging Face when ModelScope cannot answer.
+        #[default]
+        #[serde(rename = "auto")]
+        Auto,
+        #[serde(rename = "modelscope")]
+        ModelScope,
+        #[serde(rename = "huggingFace")]
+        HuggingFace,
+    }
+
+    /// The ModelScope token presented on every later ModelScope request; without one, ModelScope
+    /// requests are anonymous. It is write-only: no response carries it.
+    #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+    #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub struct ModelScopeCredential {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        pub token: Option<String>,
     }
 
     /// The Hugging Face token presented on every later Hub request; without one, Hub requests are
@@ -1198,6 +1223,19 @@ pub trait HuggingFaceModelCatalog: Send + Sync + 'static {
         &self,
         request: HuggingFaceModelSearchRequest,
     ) -> BoxFuture<'_, Result<HuggingFaceModelSearchResults, InventoryError>>;
+
+    /// The ModelScope token presented on every later ModelScope request.
+    fn configure_model_scope_credential(
+        &self,
+        credential: schema::ModelScopeCredential,
+    ) -> BoxFuture<'_, Result<(), InventoryError>>;
+
+    /// Replaces where a search looks first, and where a repository the catalog does not name is
+    /// read from.
+    fn configure_hub_preference(
+        &self,
+        preference: schema::HubSourcePreference,
+    ) -> BoxFuture<'_, Result<(), InventoryError>>;
 
     /// What a repository the search listed holds on this machine.
     fn check(
