@@ -329,11 +329,13 @@ impl ManagedModelStore {
             if reads.is_empty() {
                 continue;
             }
-            let token = self.hub_token();
+            let (source, endpoint) = self.hub_route(&snapshot.repository);
+            let token = self.hub_token_for(source);
             let mut remote = RemoteRanges::new(
                 &self.http,
                 token.as_deref(),
-                self.client.endpoint(),
+                source,
+                &endpoint,
                 &snapshot.repository,
                 &snapshot.commit,
                 path,

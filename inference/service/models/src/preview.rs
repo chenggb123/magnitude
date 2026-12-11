@@ -460,22 +460,111 @@ pub async fn refresh_hugging_face_repository(
     request: HuggingFaceRepositoryRequest,
 ) -> Result<HuggingFaceRepositorySnapshot, InventoryError> {
     validate_repository_request(&request)?;
-    let cache_key = repository_cache_key(models.client.endpoint(), &request);
+    let (source, endpoint) = models.hub_route(&request.repository);
+    let cache_key = hub_repository_cache_key(models, &request);
     let cached = models
         .cache
         .read_index::<CachedHuggingFaceRepositorySnapshot>(
             ModelIndexKind::HuggingFaceRepositorySnapshot,
             &cache_key,
         );
-    refresh_hub_repository_snapshot(
-        models,
-        &models.http,
-        models.client.endpoint(),
-        request,
-        cache_key,
-        cached,
-    )
-    .await
+    match source {
+        crate::hub::HubSource::HuggingFace => {
+            refresh_hub_repository_snapshot(
+                models,
+                &models.http,
+                &endpoint,
+                request,
+                cache_key,
+                cached,
+            )
+            .await
+        }
+        crate::hub::HubSource::ModelScope => {
+            model_scope_repository_snapshot(models, request, cache_key, cached).await
+        }
+    }
+}
+
+/// A ModelScope repository's snapshot: its revision's files, and what ModelScope says about it.
+async fn model_scope_repository_snapshot(
+    models: &ManagedModelStore,
+    request: HuggingFaceRepositoryRequest,
+    cache_key: String,
+    cached: Option<CachedHuggingFaceRepositorySnapshot>,
+) -> Result<HuggingFaceRepositorySnapshot, InventoryError> {
+    let token = models.model_scope_token();
+    let repo = crate::hub::HubRepository::on_model_scope(
+        request.repository.clone(),
+        models.http.clone(),
+        token,
+    );
+    let revision = repo
+        .revision(&request.revision)
+        .await
+        .map_err(|error| InventoryError::Upstream(error.message()))?;
+    if let Some(cached) = &cached
+        && cached.snapshot.commit == revision.commit
+    {
+        return Ok(cached.snapshot.clone());
+    }
+    let detail = repo
+        .detail()
+        .await
+        .map_err(|error| InventoryError::Upstream(error.message()))?;
+    let mut gguf_files = revision
+        .files
+        .iter()
+        .filter(|file| valid_gguf_path(Path::new(&file.path)))
+        .map(|file| HuggingFaceRepositoryFile {
+            path: PathBuf::from(&file.path),
+            size_bytes: file.size,
+            content: file
+                .sha256
+                .clone()
+                .map(|value| magnitude_service_contracts::ContentIdentity::Sha256 { value })
+                .unwrap_or(magnitude_service_contracts::ContentIdentity::Unknown),
+        })
+        .collect::<Vec<_>>();
+    gguf_files.sort_by(|left, right| left.path.cmp(&right.path));
+    if gguf_files.is_empty() {
+        return Err(hub_repository_without_gguf());
+    }
+    let mut base_models = detail
+        .tags
+        .iter()
+        .filter_map(|tag| {
+            tag.strip_prefix("base_model:quantized:")
+                .or_else(|| tag.strip_prefix("base_model:"))
+                .map(ToOwned::to_owned)
+        })
+        .collect::<Vec<_>>();
+    base_models.sort();
+    base_models.dedup();
+    let snapshot = HuggingFaceRepositorySnapshot {
+        repository: request.repository,
+        commit: revision.commit,
+        last_modified: detail.last_modified,
+        downloads: detail.downloads,
+        likes: detail.likes,
+        gated: detail.gated,
+        private: detail.private,
+        license: detail.license,
+        license_url: None,
+        base_models,
+        tags: detail.tags,
+        gguf_files,
+    };
+    models.cache.write_index(
+        ModelIndexKind::HuggingFaceRepositorySnapshot,
+        &cache_key,
+        &CachedHuggingFaceRepositorySnapshot {
+            captured_at: now(),
+            etag: None,
+            snapshot: snapshot.clone(),
+        },
+    );
+    Ok(snapshot)
 }
 
 fn validate_repository_request(
@@ -496,6 +585,15 @@ fn validate_repository_request(
 
 fn repository_cache_key(endpoint: &str, request: &HuggingFaceRepositoryRequest) -> String {
     format!("{endpoint}:{}@{}", request.repository, request.revision)
+}
+
+/// The cache key of a repository's snapshot, keyed by the hub it is read from as well.
+fn hub_repository_cache_key(
+    models: &ManagedModelStore,
+    request: &HuggingFaceRepositoryRequest,
+) -> String {
+    let (source, endpoint) = models.hub_route(&request.repository);
+    repository_cache_key(&format!("{endpoint}:{source:?}"), request)
 }
 
 pub struct PreparedPreview {
@@ -1809,29 +1907,15 @@ pub(crate) async fn bounded_response_bytes(
 
 /// The Hub URL of one file of a repository at a commit.
 pub(crate) fn resolve_url(
+    source: crate::hub::HubSource,
     endpoint: &str,
     repository: &str,
     commit: &str,
     path: &Path,
 ) -> Result<reqwest::Url, InventoryError> {
-    let mut url = reqwest::Url::parse(endpoint)
-        .map_err(|error| InventoryError::Internal(error.to_string()))?;
-    {
-        let mut segments = url
-            .path_segments_mut()
-            .map_err(|()| InventoryError::Internal("invalid hub endpoint".to_owned()))?;
-        segments.pop_if_empty();
-        for segment in repository.split('/') {
-            segments.push(segment);
-        }
-        segments.push("resolve").push(commit);
-        for component in path.components() {
-            if let std::path::Component::Normal(segment) = component {
-                segments.push(&segment.to_string_lossy());
-            }
-        }
-    }
-    Ok(url)
+    source
+        .file_url(endpoint, repository, commit, path)
+        .map_err(|error| InventoryError::Internal(error.message()))
 }
 
 /// One remote file read by exact range requests. After the first request it reads from the
@@ -1849,13 +1933,14 @@ impl<'a> RemoteRanges<'a> {
     pub(crate) fn new(
         http: &'a reqwest::Client,
         token: Option<&'a str>,
+        source: crate::hub::HubSource,
         endpoint: &str,
         repository: &str,
         commit: &str,
         path: &Path,
         logical_size: u64,
     ) -> Result<Self, InventoryError> {
-        let url = resolve_url(endpoint, repository, commit, path)?;
+        let url = resolve_url(source, endpoint, repository, commit, path)?;
         Ok(Self {
             http,
             token,
@@ -1992,9 +2077,11 @@ async fn fetch_header(
     logical_size: u64,
     sharing: &crate::remote_header::Sharing<'_>,
 ) -> Result<Vec<u8>, InventoryError> {
+    let source = crate::hub::HubSource::UNLISTED;
     let mut remote = RemoteRanges::new(
         http,
         token,
+        source,
         endpoint,
         repository,
         commit,
@@ -2244,7 +2331,7 @@ pub fn cached_hugging_face_repository(
     request: &HuggingFaceRepositoryRequest,
 ) -> Option<HuggingFaceRepositorySnapshot> {
     validate_repository_request(request).ok()?;
-    let cache_key = repository_cache_key(models.client.endpoint(), request);
+    let cache_key = hub_repository_cache_key(models, request);
     models
         .cache
         .read_index::<CachedHuggingFaceRepositorySnapshot>(
@@ -2345,11 +2432,13 @@ impl ManagedModelStore {
             }
             None => {}
         }
-        let token = self.hub_token();
+        let (source, endpoint) = self.hub_route(repository);
+        let token = self.hub_token_for(source);
         let mut remote = RemoteRanges::new(
             &self.http,
             token.as_deref(),
-            self.client.endpoint(),
+            source,
+            &endpoint,
             repository,
             commit,
             &file.path,
@@ -2434,11 +2523,13 @@ impl ManagedModelStore {
                 "range exceeds the host address range".to_owned(),
             ));
         };
-        let token = self.hub_token();
+        let (source, endpoint) = self.hub_route(&snapshot.repository);
+        let token = self.hub_token_for(source);
         RemoteRanges::new(
             &self.http,
             token.as_deref(),
-            self.client.endpoint(),
+            source,
+            &endpoint,
             &snapshot.repository,
             &snapshot.commit,
             path,
@@ -5513,7 +5604,7 @@ mod tests {
             repository: "catalog/Llama-GGUF".to_owned(),
             revision: "a".repeat(40),
         };
-        let key = repository_cache_key(store.client.endpoint(), &request);
+        let key = hub_repository_cache_key(&store, &request);
         store.cache.write_index(
             ModelIndexKind::HuggingFaceRepositorySnapshot,
             &key,

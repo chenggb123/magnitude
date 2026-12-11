@@ -654,6 +654,28 @@ struct CatalogModel {
     intelligence: IntelligenceScore,
 }
 
+impl CatalogSource {
+    /// The hub that publishes each repository this catalog resolves from.
+    pub(crate) fn repository_hubs(&self) -> BTreeMap<String, crate::hub::HubSource> {
+        self.models
+            .iter()
+            .flat_map(|model| {
+                let mut hubs: Vec<(String, crate::hub::HubSource)> = model
+                    .sources
+                    .iter()
+                    .map(|source| (source.repository.clone(), source.hub))
+                    .collect();
+                if let Some(CatalogSpeculativeDraftSource::File { hub, repository, .. }) =
+                    model.speculative_decoding.as_ref().map(|speculative| &speculative.draft)
+                {
+                    hubs.push((repository.clone(), *hub));
+                }
+                hubs
+            })
+            .collect()
+    }
+}
+
 impl CatalogModel {
     /// Every variant, with the source that publishes it.
     fn variants(&self) -> impl Iterator<Item = (&CatalogModelSource, &CatalogVariant)> {
@@ -684,6 +706,9 @@ impl CatalogModel {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CatalogModelSource {
+    /// The hub that publishes this repository; ModelScope unless a source says otherwise.
+    #[serde(default)]
+    hub: crate::hub::HubSource,
     repository: String,
     variants: Vec<CatalogVariant>,
     #[serde(default)]
@@ -721,7 +746,12 @@ struct CatalogSpeculativeDecoding {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum CatalogSpeculativeDraftSource {
     Embedded,
-    File { repository: String, path: PathBuf },
+    File {
+        #[serde(default)]
+        hub: crate::hub::HubSource,
+        repository: String,
+        path: PathBuf,
+    },
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -754,7 +784,7 @@ impl CatalogSpeculativeDraftSource {
     fn file(&self) -> Option<(&str, &Path)> {
         match self {
             Self::Embedded => None,
-            Self::File { repository, path } => Some((repository, path)),
+            Self::File { repository, path, .. } => Some((repository, path)),
         }
     }
 }
@@ -992,7 +1022,7 @@ fn catalog_source() -> Result<CatalogSource, InventoryError> {
                         )
                     ) || match &speculative.draft {
                         CatalogSpeculativeDraftSource::Embedded => false,
-                        CatalogSpeculativeDraftSource::File { repository, path } => {
+                        CatalogSpeculativeDraftSource::File { repository, path, .. } => {
                             repository.is_empty() || path.as_os_str().is_empty()
                         }
                     }
@@ -1180,6 +1210,11 @@ pub fn catalog_source_digest() -> String {
     lock_digest(CATALOG_SOURCE.as_bytes())
 }
 
+/// Which hub publishes each repository the catalog resolves from.
+pub(crate) fn model_catalog_hubs() -> Result<BTreeMap<String, crate::hub::HubSource>, InventoryError> {
+    Ok(catalog_source()?.repository_hubs())
+}
+
 pub fn model_catalog_lock() -> Result<ModelCatalogLock, InventoryError> {
     model_catalog_lock_from(CATALOG_LOCK.as_bytes(), &catalog_source()?)
 }
@@ -1240,19 +1275,15 @@ pub async fn advance_model_catalog_lock(
                             ))
                         });
                 }
-                let snapshot = refresh_hugging_face_repository(
-                    &models,
-                    HuggingFaceRepositoryRequest {
-                        repository: repository.to_owned(),
-                        revision: "main".to_owned(),
-                    },
-                )
-                .await
-                .map_err(|error| {
-                    InventoryError::Upstream(format!(
-                        "failed to resolve catalog repository {repository}: {error}"
-                    ))
-                })?;
+                let branch = models.hub_source(repository).default_branch();
+                let snapshot = models
+                    .hub_revision_files(repository, branch)
+                    .await
+                    .map_err(|error| {
+                        InventoryError::Upstream(format!(
+                            "failed to resolve catalog repository {repository}: {error}"
+                        ))
+                    })?;
                 Ok::<_, InventoryError>((repository.to_owned(), snapshot.commit))
             }
         })
@@ -1289,7 +1320,14 @@ fn validate_model_catalog_lock(
             "model catalog lock does not exactly cover the repositories of models.json".to_owned(),
         ));
     }
-    if lock.values().any(|commit| !valid_commit(commit)) {
+    let hubs = source.repository_hubs();
+    if lock.iter().any(|(repository, commit)| {
+        let hub = hubs
+            .get(repository)
+            .copied()
+            .unwrap_or_default();
+        !hub.is_pinned_revision(commit)
+    }) {
         return Err(InventoryError::Integrity(
             "model catalog lock contains invalid package revisions".to_owned(),
         ));
@@ -2415,6 +2453,7 @@ fn validate_resolved_catalog(
                         CatalogSpeculativeDraftSource::File {
                             repository: expected_repository,
                             path: expected_path,
+                            ..
                         },
                 }),
                 Some(SpeculativeDraftSource::Separate { draft }),
@@ -3209,6 +3248,26 @@ impl ReleaseRecommendableCatalog {
 mod tests {
     use super::*;
 
+    /// Every repository the lock covers names its hub in the catalog, and its locked revision is a
+    /// revision that hub actually resolves: a full commit on Hugging Face, its shorter id on
+    /// ModelScope.
+    #[test]
+    fn every_locked_revision_belongs_to_the_hub_that_publishes_it() {
+        let source = catalog_source().expect("catalog");
+        let lock = model_catalog_lock().expect("lock");
+        let hubs = source.repository_hubs();
+        for (repository, commit) in &lock {
+            let hub = hubs
+                .get(repository)
+                .copied()
+                .unwrap_or_else(|| panic!("{repository} is locked but declares no hub"));
+            assert!(
+                hub.is_pinned_revision(commit),
+                "{repository} is {hub:?} but is locked at {commit}"
+            );
+        }
+    }
+
     fn repository_snapshot(paths: &[&str]) -> HuggingFaceRepositorySnapshot {
         HuggingFaceRepositorySnapshot {
             repository: "publisher/model".to_owned(),
@@ -3338,6 +3397,7 @@ mod tests {
         declaration.speculative_decoding = Some(CatalogSpeculativeDecoding {
             method: CatalogSpeculativeMethod::Mtp,
             draft: CatalogSpeculativeDraftSource::File {
+                hub: crate::hub::HubSource::HuggingFace,
                 repository: "publisher/model-MTP".to_owned(),
                 path: PathBuf::from("mtp-gemma-4-12B-it.gguf"),
             },

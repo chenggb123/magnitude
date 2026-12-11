@@ -8,7 +8,7 @@ use std::time::Instant;
 use futures_util::future::BoxFuture;
 use futures_util::{StreamExt, stream};
 use getrandom::fill;
-use hf_hub::HFError;
+use crate::hub::{HubError, HubRepository};
 use magnitude_service_contracts::models::ModelPackage;
 use magnitude_service_contracts::{
     ContentIdentity, DownloadEventStream, DownloadFailure, DownloadFileProgress, DownloadStage,
@@ -25,8 +25,7 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::watch;
 
 use crate::hugging_face::{
-    HubCredential, PROXY_AUTH_REQUIRED_MESSAGE, error_chain, is_proxy_auth_error,
-    is_proxy_auth_reqwest_error, require_requested_revision, revision_metadata_url,
+    HubCredential, PROXY_AUTH_REQUIRED_MESSAGE, require_requested_revision,
 };
 use crate::identity::{content_id, inventory_entry_id};
 use crate::inventory::{DownloadSpace, ManagedModelStore, build_model, hf_repo_dir, now};
@@ -286,26 +285,6 @@ impl TransferControl {
             () = tokio::time::sleep(delay) => Ok(()),
         }
     }
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct HubApiModel {
-    sha: Option<String>,
-    #[serde(default)]
-    siblings: Vec<HubApiSibling>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct HubApiSibling {
-    rfilename: String,
-    size: Option<u64>,
-    lfs: Option<HubApiLfs>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-struct HubApiLfs {
-    sha256: String,
-    size: u64,
 }
 
 #[derive(Debug)]
@@ -982,25 +961,26 @@ impl ManagedModelStore {
             resumable: false,
         })?;
         let required = package.components();
+        let source = self.hub_source(repository);
         let control = &operation.control;
-        let ((repo, commit), credentialed) = resolve_with_credential_fallback(
+        let (commit, credentialed) = resolve_with_credential_fallback(
             self.hub_credential(),
             &self.client,
-            |client, token| async move {
-                resolve_package(
-                    &client,
-                    token.as_deref(),
-                    owner,
-                    name,
-                    repository,
-                    revision,
-                    required,
-                    control,
-                )
-                .await
+            |client, token| {
+                let repo = hub_repository(source, &client, &self.http, repository, token);
+                async move {
+                    resolve_package(&repo, repository, revision, required, control).await
+                }
             },
         )
         .await?;
+        // The handle the resolution used: the credential when it was accepted, otherwise anonymity.
+        let credential = self.hub_credential();
+        let (client, token) = match (&credential, credentialed) {
+            (Some(credential), true) => (credential.client.clone(), Some(credential.token.clone())),
+            _ => (self.client.clone(), None),
+        };
+        let repo = hub_repository(source, &client, &self.http, repository, token);
         let (repository, revision, components) = package.into_parts();
         let content_id = content_id(&components);
         let repo_root = self.config.root.join("hub").join(hf_repo_dir(&repository));
@@ -1318,7 +1298,7 @@ async fn ensure_owned_directory(path: &Path) -> Result<(), DownloadError> {
 }
 
 async fn download_component_with_retry(
-    repo: &hf_hub::HFRepository<hf_hub::RepoTypeModel>,
+    repo: &HubRepository,
     root: &Path,
     commit: &str,
     component: &ModelComponent,
@@ -1389,7 +1369,7 @@ async fn download_component_with_retry(
 }
 
 async fn download_component_once(
-    repo: &hf_hub::HFRepository<hf_hub::RepoTypeModel>,
+    repo: &HubRepository,
     commit: &str,
     component: &ModelComponent,
     paths: &DownloadComponentPaths,
@@ -1409,14 +1389,11 @@ async fn download_component_once(
         return Ok(());
     }
 
-    let request = repo
-        .download_file_stream()
-        .filename(component.path.to_string_lossy().into_owned())
-        .revision(commit.to_owned())
-        .range(offset..component.size_bytes)
-        .send();
-    let (_reported_length, mut stream) =
-        control.source_wait(request).await?.map_err(map_hf_error)?;
+    let request = repo.open(&component.path, commit, offset..component.size_bytes);
+    let (_reported_length, mut stream) = control
+        .source_wait(request)
+        .await?
+        .map_err(|error| map_hub_error(error, repo.is_credentialed()))?;
     let std_file = open_partial(&paths.partial)?;
     let mut file = tokio::fs::File::from_std(std_file);
     file.seek(std::io::SeekFrom::Start(offset))
@@ -1426,7 +1403,7 @@ async fn download_component_once(
         let chunk = match control
             .source_wait(stream.next())
             .await
-            .and_then(|chunk| chunk.transpose().map_err(map_hf_error))
+            .and_then(|chunk| chunk.transpose().map_err(|error| map_hub_error(error, repo.is_credentialed())))
         {
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
@@ -2280,36 +2257,52 @@ impl ManagedModelStore {
         repository: &str,
         revision: &str,
     ) -> Result<HubRevisionFiles, String> {
-        let (api, _) = resolve_with_credential_fallback(
-            self.hub_credential(),
-            &self.client,
-            |client, token| async move {
-                hub_api_metadata(&client, token.as_deref(), repository, revision).await
-            },
-        )
-        .await
+        let source = self.hub_source(repository);
+        let (resolved, _) = match source {
+            crate::hub::HubSource::HuggingFace => {
+                resolve_with_credential_fallback(
+                    self.hub_credential(),
+                    &self.client,
+                    |client, token| async move {
+                        let repo = HubRepository::on_hugging_face(
+                            model_handle(&client, repository),
+                            self.http.clone(),
+                            token.clone(),
+                        );
+                        let resolved = revision_metadata(&repo, revision).await?;
+                        Ok((repo, resolved))
+                    },
+                )
+                .await
+            }
+            crate::hub::HubSource::ModelScope => {
+                let token = self.model_scope_token();
+                let repo = HubRepository::on_model_scope(
+                    repository.to_owned(),
+                    self.http.clone(),
+                    token.clone(),
+                );
+                let resolved = revision_metadata(&repo, revision)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                Ok(((repo, resolved), token.is_some()))
+            }
+        }
         .map_err(|error| error.to_string())?;
-        let commit = api
-            .sha
-            .filter(|commit| is_immutable_commit(commit))
-            .ok_or_else(|| {
-                format!("Hugging Face did not resolve {repository}@{revision} to a commit")
-            })?;
-        let files = api
-            .siblings
+        let resolved = resolved.1;
+        let commit = source
+            .is_pinned_revision(&resolved.commit)
+            .then(|| resolved.commit.clone())
+            .ok_or_else(|| format!("the hub did not resolve {repository}@{revision} to a commit"))?;
+        let files = resolved
+            .files
             .into_iter()
-            .map(|sibling| {
-                let content = match sibling.lfs {
-                    Some(lfs) => HubFileContent {
-                        size: Some(lfs.size),
-                        sha256: Some(lfs.sha256.to_ascii_lowercase()),
-                    },
-                    None => HubFileContent {
-                        size: sibling.size,
-                        sha256: None,
-                    },
+            .map(|file| {
+                let content = HubFileContent {
+                    size: Some(file.size),
+                    sha256: file.sha256,
                 };
-                (sibling.rfilename, content)
+                (file.path, content)
             })
             .collect();
         Ok(HubRevisionFiles { commit, files })
@@ -2319,20 +2312,15 @@ impl ManagedModelStore {
 /// `resolve_package_once`, retried like a component's transfer while its failure is retryable: a
 /// connection dropped while the Hub resolves the revision would otherwise fail the download at once.
 fn resolve_package<'a>(
-    client: &'a hf_hub::HFClient,
-    token: Option<&'a str>,
-    owner: &'a str,
-    name: &'a str,
+    repo: &'a HubRepository,
     repository: &'a str,
     revision: &'a str,
     components: &'a [ModelComponent],
     control: &'a TransferControl,
-) -> BoxFuture<'a, Result<(hf_hub::HFRepository<hf_hub::RepoTypeModel>, String), DownloadError>> {
+) -> BoxFuture<'a, Result<String, DownloadError>> {
     Box::pin(async move {
         for attempt in 0..MAX_ATTEMPTS {
-            match resolve_package_once(
-                client, token, owner, name, repository, revision, components, control,
-            )
+            match resolve_package_once(repo, repository, revision, components, control)
             .await
             {
                 Err(error) if error.retryable() && attempt + 1 < MAX_ATTEMPTS => {
@@ -2355,29 +2343,23 @@ fn resolve_package<'a>(
 }
 
 async fn resolve_package_once(
-    client: &hf_hub::HFClient,
-    token: Option<&str>,
-    owner: &str,
-    name: &str,
+    repo: &HubRepository,
     repository: &str,
     revision: &str,
     components: &[ModelComponent],
     control: &TransferControl,
-) -> Result<(hf_hub::HFRepository<hf_hub::RepoTypeModel>, String), DownloadError> {
-    let repo = client.model(owner.to_owned(), name.to_owned());
+) -> Result<String, DownloadError> {
     let pinned = resolve_download_revision(
-        client, token, &repo, repository, revision, components, None, control,
+        repo, repository, revision, components, None, control,
     )
     .await;
     let commit = match pinned {
         Ok(resolved) => resolved,
         Err(error) if missing_upstream_content(&error) => {
             let resolved = resolve_download_revision(
-                client,
-                token,
-                &repo,
+                repo,
                 repository,
-                "main",
+                repo.source().default_branch(),
                 components,
                 Some(revision),
                 control,
@@ -2393,7 +2375,7 @@ async fn resolve_package_once(
         }
         Err(error) => return Err(error),
     };
-    Ok((repo, commit))
+    Ok(commit)
 }
 
 fn missing_upstream_content(error: &DownloadError) -> bool {
@@ -2401,9 +2383,7 @@ fn missing_upstream_content(error: &DownloadError) -> bool {
 }
 
 async fn resolve_download_revision(
-    client: &hf_hub::HFClient,
-    token: Option<&str>,
-    repo: &hf_hub::HFRepository<hf_hub::RepoTypeModel>,
+    repo: &HubRepository,
     repository: &str,
     revision: &str,
     components: &[ModelComponent],
@@ -2411,7 +2391,7 @@ async fn resolve_download_revision(
     control: &TransferControl,
 ) -> Result<String, DownloadError> {
     let api = match control
-        .source_wait(hub_api_metadata(client, token, repository, revision))
+        .source_wait(revision_metadata(repo, revision))
         .await
         .and_then(|api| api)
     {
@@ -2428,12 +2408,14 @@ async fn resolve_download_revision(
         }
         Err(error) => return Err(error),
     };
-    let commit = api.sha.clone().ok_or_else(|| DownloadError {
-        kind: DownloadErrorKind::Network,
-        message: "Hugging Face repository response did not include a commit".to_owned(),
-        retryable: true,
-        resumable: false,
-    })?;
+    let commit = is_immutable_commit(&api.commit)
+        .then(|| api.commit.clone())
+        .ok_or_else(|| DownloadError {
+            kind: DownloadErrorKind::Network,
+            message: "the hub did not resolve an immutable commit".to_owned(),
+            retryable: true,
+            resumable: false,
+        })?;
     if revision == "main" {
         if !is_immutable_commit(&commit) {
             return Err(DownloadError {
@@ -2565,59 +2547,80 @@ fn package_unavailable(
     }
 }
 
-async fn hub_api_metadata(
-    client: &hf_hub::HFClient,
-    token: Option<&str>,
-    repository: &str,
+/// Reads `revision` of `repo` from the hub that publishes it.
+async fn revision_metadata(
+    repo: &HubRepository,
     revision: &str,
-) -> Result<HubApiModel, DownloadError> {
-    let url =
-        revision_metadata_url(client.endpoint(), repository, revision).map_err(|message| {
-            DownloadError {
-                kind: DownloadErrorKind::InvalidRequest,
-                message,
-                retryable: false,
-                resumable: false,
-            }
-        })?;
-    let http = crate::inventory::build_metadata_http_client().map_err(download_io)?;
-    let mut request = http.get(url).query(&[("blobs", "true")]);
-    if let Some(token) = token {
-        request = request.bearer_auth(token);
+) -> Result<crate::hub::HubRevision, DownloadError> {
+    repo.revision(revision)
+        .await
+        .map_err(|error| map_hub_error(error, repo.is_credentialed()))
+}
+
+/// The handle for `repository` on `source`: the credential it presents, the client its requests
+/// go through, and Hugging Face's own handle where one is needed.
+fn hub_repository(
+    source: crate::hub::HubSource,
+    client: &hf_hub::HFClient,
+    http: &reqwest::Client,
+    repository: &str,
+    token: Option<String>,
+) -> HubRepository {
+    match source {
+        crate::hub::HubSource::HuggingFace => HubRepository::on_hugging_face(
+            model_handle(client, repository),
+            http.clone(),
+            token,
+        ),
+        crate::hub::HubSource::ModelScope => {
+            HubRepository::on_model_scope(repository.to_owned(), http.clone(), token)
+        }
     }
-    let response = request.send().await.map_err(reqwest_download_error)?;
-    let status = response.status();
-    if status == reqwest::StatusCode::PROXY_AUTHENTICATION_REQUIRED {
-        return Err(DownloadError {
-            kind: DownloadErrorKind::ProxyAuthenticationRequired,
-            message: PROXY_AUTH_REQUIRED_MESSAGE.to_owned(),
-            retryable: false,
-            resumable: false,
-        });
-    }
-    if !status.is_success() {
-        let retryable = status.as_u16() == 429 || status.is_server_error();
-        return Err(DownloadError {
-            kind: match status.as_u16() {
-                401 => DownloadErrorKind::CredentialRejected,
-                403 => DownloadErrorKind::SourceAccessDenied {
-                    credentialed: token.is_some(),
-                },
-                404 => DownloadErrorKind::MissingSource,
-                _ if retryable => DownloadErrorKind::Network,
-                _ => DownloadErrorKind::InvalidRequest,
-            },
-            message: format!("Hugging Face repository metadata returned HTTP {status}"),
-            retryable,
-            resumable: false,
-        });
-    }
-    response.json().await.map_err(reqwest_download_error)
+}
+
+/// The Hugging Face handle for a catalog repository, split into its owner and name.
+fn model_handle(
+    client: &hf_hub::HFClient,
+    repository: &str,
+) -> hf_hub::HFRepository<hf_hub::RepoTypeModel> {
+    let (owner, name) = repository
+        .split_once('/')
+        .unwrap_or((repository, repository));
+    client.model(owner.to_owned(), name.to_owned())
 }
 
 async fn resolve_remote_metadata(
+    repo: &HubRepository,
+    api: &crate::hub::HubRevision,
+    commit: &str,
+    path: &Path,
+) -> Result<ResolvedRemoteMetadata, DownloadError> {
+    let hugging_face = repo.hugging_face().cloned();
+    match hugging_face {
+        Some(handle) => hugging_face_file_metadata(&handle, api, commit, path).await,
+        // ModelScope publishes each file's size and SHA-256 in the revision listing itself, so the
+        // file is described by the same response that resolved the commit.
+        None => {
+            let filename = path.to_string_lossy();
+            let file = api.files.iter().find(|file| file.path == *filename).ok_or_else(|| {
+                DownloadError {
+                    kind: DownloadErrorKind::MissingSource,
+                    message: format!("{} has no {}", repo.repo_path(), path.display()),
+                    retryable: false,
+                    resumable: false,
+                }
+            })?;
+            Ok(ResolvedRemoteMetadata {
+                size: file.size,
+                sha256: file.sha256.clone(),
+            })
+        }
+    }
+}
+
+async fn hugging_face_file_metadata(
     repo: &hf_hub::HFRepository<hf_hub::RepoTypeModel>,
-    api: &HubApiModel,
+    api: &crate::hub::HubRevision,
     commit: &str,
     path: &Path,
 ) -> Result<ResolvedRemoteMetadata, DownloadError> {
@@ -2642,104 +2645,67 @@ async fn resolve_remote_metadata(
                 && metadata.etag.bytes().all(|byte| byte.is_ascii_hexdigit()))
             .then(|| metadata.etag.to_ascii_lowercase())
             .or_else(|| {
-                api.siblings
+                api.files
                     .iter()
-                    .find(|sibling| sibling.rfilename == filename)
-                    .and_then(|sibling| sibling.lfs.as_ref())
-                    .map(|lfs| lfs.sha256.to_ascii_lowercase())
+                    .find(|file| file.path == filename)
+                    .and_then(|file| file.sha256.clone())
             });
             Ok(ResolvedRemoteMetadata {
                 size: metadata.file_size,
                 sha256,
             })
         }
-        // hf-hub 1.0 follows the HEAD redirect before reading resolver headers. The repository
-        // API with `blobs=true` is the narrow fallback when those headers are lost at the CDN.
-        Err(HFError::MalformedResponse { .. }) => {
-            let sibling = api
-                .siblings
-                .iter()
-                .find(|candidate| candidate.rfilename == filename)
-                .ok_or_else(|| DownloadError {
+        // hf-hub 1.0 follows the HEAD redirect before reading resolver headers. The repository API
+        // with `blobs=true` is the narrow fallback when those headers are lost at the CDN.
+        Err(hf_hub::HFError::MalformedResponse { .. }) => {
+            let file = api.files.iter().find(|file| file.path == filename).ok_or_else(|| {
+                DownloadError {
                     kind: DownloadErrorKind::MissingSource,
                     message: format!("Hugging Face repository has no {}", path.display()),
                     retryable: false,
                     resumable: false,
-                })?;
-            let (size, sha256) = match sibling.lfs.as_ref() {
-                Some(lfs) => (lfs.size, Some(lfs.sha256.to_ascii_lowercase())),
-                None => (sibling.size.unwrap_or(0), None),
-            };
-            Ok(ResolvedRemoteMetadata { size, sha256 })
+                }
+            })?;
+            Ok(ResolvedRemoteMetadata {
+                size: file.size,
+                sha256: file.sha256.clone(),
+            })
         }
-        Err(error) => Err(map_hf_error(error)),
+        Err(error) => Err(map_hub_error(HubError::from(error), true)),
     }
 }
 
-fn reqwest_download_error(error: reqwest::Error) -> DownloadError {
-    if is_proxy_auth_reqwest_error(&error) {
+fn map_hub_error(error: HubError, credentialed: bool) -> DownloadError {
+    if matches!(error, HubError::ProxyAuthenticationRequired { .. }) {
         return DownloadError {
             kind: DownloadErrorKind::ProxyAuthenticationRequired,
-            message: format!("{PROXY_AUTH_REQUIRED_MESSAGE} ({})", error_chain(&error)),
-            retryable: false,
-            resumable: false,
-        };
-    }
-    DownloadError {
-        kind: DownloadErrorKind::Network,
-        message: error_chain(&error),
-        retryable: error.is_timeout() || error.is_connect() || error.is_request(),
-        resumable: false,
-    }
-}
-
-fn map_hf_error(error: HFError) -> DownloadError {
-    if is_proxy_auth_error(&error)
-        || matches!(
-            &error,
-            HFError::Http { context }
-                if context.status == reqwest::StatusCode::PROXY_AUTHENTICATION_REQUIRED
-        )
-    {
-        return DownloadError {
-            kind: DownloadErrorKind::ProxyAuthenticationRequired,
-            message: format!("{PROXY_AUTH_REQUIRED_MESSAGE} ({})", error_chain(&error)),
+            message: format!("{PROXY_AUTH_REQUIRED_MESSAGE} ({})", error.message()),
             retryable: false,
             resumable: false,
         };
     }
     let (kind, retryable) = match &error {
-        HFError::AuthRequired { .. } => (DownloadErrorKind::CredentialRejected, false),
-        HFError::Forbidden { .. } => (
-            DownloadErrorKind::SourceAccessDenied {
-                credentialed: false,
-            },
+        HubError::AuthRequired { .. } => (DownloadErrorKind::CredentialRejected, false),
+        HubError::Forbidden { .. } => (
+            DownloadErrorKind::SourceAccessDenied { credentialed },
             false,
         ),
-        HFError::RepoNotFound { .. }
-        | HFError::RevisionNotFound { .. }
-        | HFError::EntryNotFound { .. } => (DownloadErrorKind::MissingSource, false),
-        HFError::RateLimited { .. } | HFError::Request { .. } | HFError::Xet { .. } => {
+        HubError::RepoNotFound { .. }
+        | HubError::RevisionNotFound { .. }
+        | HubError::EntryNotFound { .. } => (DownloadErrorKind::MissingSource, false),
+        HubError::RateLimited { .. } | HubError::Request { .. } => {
             (DownloadErrorKind::Network, true)
         }
-        HFError::Http { context } => {
-            let retryable = context.status.as_u16() == 408 || context.status.is_server_error();
-            (
-                if retryable {
-                    DownloadErrorKind::Network
-                } else {
-                    DownloadErrorKind::SourceUnavailable
-                },
-                retryable,
-            )
+        HubError::Http { .. } => (DownloadErrorKind::Network, true),
+        HubError::Io(_) => (DownloadErrorKind::FileSystem, true),
+        HubError::MalformedResponse { .. } => (DownloadErrorKind::Network, true),
+        HubError::ProxyAuthenticationRequired { .. } => {
+            (DownloadErrorKind::ProxyAuthenticationRequired, false)
         }
-        HFError::Io(_) => (DownloadErrorKind::FileSystem, true),
-        HFError::MalformedResponse { .. } => (DownloadErrorKind::Network, true),
-        _ => (DownloadErrorKind::SourceUnavailable, false),
     };
     DownloadError {
         kind,
-        message: error_chain(&error),
+        message: error.message(),
         retryable,
         resumable: retryable,
     }
@@ -3480,8 +3446,15 @@ mod tests {
             "error sending request",
             Some(Box::new(Layer("client error (Connect)", Some(Box::new(Layer("connection reset by peer", None)))))),
         );
+        let mut message = error.to_string();
+        let mut source = std::error::Error::source(&error);
+        while let Some(cause) = source {
+            message.push_str(": ");
+            message.push_str(&cause.to_string());
+            source = cause.source();
+        }
         assert_eq!(
-            error_chain(&error),
+            message,
             "error sending request: client error (Connect): connection reset by peer"
         );
     }
@@ -3566,17 +3539,19 @@ mod tests {
         (endpoint, ranges)
     }
 
-    fn source_repository(
-        endpoint: &str,
-        directory: &Path,
-    ) -> hf_hub::HFRepository<hf_hub::RepoTypeModel> {
-        hf_hub::HFClient::builder()
+    fn source_repository(endpoint: &str, directory: &Path) -> HubRepository {
+        let client = hf_hub::HFClient::builder()
             .endpoint(endpoint)
             .cache_dir(directory.join("hf-hub"))
             .retry_max_attempts(0)
             .build()
-            .expect("source client")
-            .model("owner".to_owned(), "repository".to_owned())
+            .expect("source client");
+        let http = crate::inventory::build_metadata_http_client().expect("client");
+        HubRepository::on_hugging_face(
+            client.model("owner".to_owned(), "repository".to_owned()),
+            http,
+            None,
+        )
     }
 
     #[tokio::test]
@@ -3588,6 +3563,7 @@ mod tests {
         let (endpoint, ranges) = serve_source(contents.clone(), 16 * 1024, 1);
         let directory = tempfile::tempdir().expect("temporary directory");
         let repo = source_repository(&endpoint, directory.path());
+        let client = crate::inventory::build_metadata_http_client().expect("client");
         let blobs = directory
             .path()
             .join("hub")
@@ -3652,6 +3628,7 @@ mod tests {
         let (endpoint, ranges) = serve_source(contents.clone(), usize::MAX, 0);
         let directory = tempfile::tempdir().expect("temporary directory");
         let repo = source_repository(&endpoint, directory.path());
+        let client = crate::inventory::build_metadata_http_client().expect("client");
         let control = TransferControl::new(Duration::from_secs(60));
         let found = directory.path().join("found-blob");
         tokio::fs::write(&found, &contents)
@@ -3782,6 +3759,7 @@ mod tests {
         let (endpoint, ranges) = serve_source(contents.clone(), usize::MAX, 0);
         let directory = tempfile::tempdir().expect("temporary directory");
         let repo = source_repository(&endpoint, directory.path());
+        let client = crate::inventory::build_metadata_http_client().expect("client");
         let control = TransferControl::new(Duration::from_secs(60));
         let changed = directory.path().join("changed.gguf");
         tokio::fs::write(&changed, vec![8_u8; 64 * 1024])
@@ -3828,6 +3806,7 @@ mod tests {
         let (endpoint, ranges) = serve_source(contents.clone(), usize::MAX, 0);
         let directory = tempfile::tempdir().expect("temporary directory");
         let repo = source_repository(&endpoint, directory.path());
+        let client = crate::inventory::build_metadata_http_client().expect("client");
         let control = TransferControl::new(Duration::from_secs(60));
         let found = directory.path().join("found-blob");
         tokio::fs::write(&found, &contents)
@@ -3966,6 +3945,7 @@ mod tests {
         let (endpoint, ranges) = serve_source(contents.clone(), usize::MAX, 0);
         let directory = tempfile::tempdir().expect("temporary directory");
         let repo = source_repository(&endpoint, directory.path());
+        let client = crate::inventory::build_metadata_http_client().expect("client");
         let control = TransferControl::new(Duration::from_secs(60));
         let found = directory.path().join("found.gguf");
         std::fs::write(&found, &contents).expect("found file");
@@ -4002,6 +3982,7 @@ mod tests {
         let (endpoint, ranges) = serve_source(contents.clone(), usize::MAX, 0);
         let directory = tempfile::tempdir().expect("temporary directory");
         let repo = source_repository(&endpoint, directory.path());
+        let client = crate::inventory::build_metadata_http_client().expect("client");
         let control = TransferControl::new(Duration::from_secs(60));
         let blobs = directory
             .path()
@@ -4034,6 +4015,7 @@ mod tests {
         let (endpoint, _ranges) = serve_source(contents, 1024, usize::MAX);
         let directory = tempfile::tempdir().expect("temporary directory");
         let repo = source_repository(&endpoint, directory.path());
+        let client = crate::inventory::build_metadata_http_client().expect("client");
         let control = Arc::new(TransferControl::new(Duration::from_secs(60)));
         let cancel = Arc::clone(&control);
         tokio::spawn(async move {
@@ -4703,7 +4685,18 @@ mod tests {
             .send()
             .await
             .expect_err("expected 407 tunnel error");
-        let mapped = reqwest_download_error(reqwest_err);
+        let mapped = map_hub_error(
+            if crate::hugging_face::is_proxy_auth_reqwest_error(&reqwest_err) {
+                HubError::ProxyAuthenticationRequired {
+                    context: reqwest_err.to_string(),
+                }
+            } else {
+                HubError::Http {
+                    context: reqwest_err.to_string(),
+                }
+            },
+            true,
+        );
         assert!(matches!(
             mapped.kind,
             DownloadErrorKind::ProxyAuthenticationRequired
@@ -4722,16 +4715,15 @@ mod tests {
             .build()
             .expect("hf client");
         let control = TransferControl::new(Duration::from_secs(5));
-        let plain_err = resolve_package(
+        let plain_http = crate::inventory::build_metadata_http_client().expect("client");
+        let plain_repo = hub_repository(
+            crate::hub::HubSource::HuggingFace,
             &plain_client,
-            None,
-            "owner",
-            "repo",
+            &plain_http,
             "owner/repo",
-            "main",
-            &[],
-            &control,
-        )
+            None,
+        );
+        let plain_err = resolve_package(&plain_repo, "owner/repo", "main", &[], &control)
         .await
         .expect_err("expected 407 response error");
         assert!(matches!(

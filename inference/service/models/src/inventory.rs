@@ -386,8 +386,15 @@ pub(crate) const HUB_HTTP_CONNECT_TIMEOUT: std::time::Duration = std::time::Dura
 pub(crate) const HUB_HTTP_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Build the HTTP client used for Hub/registry metadata and header-range requests.
+/// The user agent every hub request names itself with. ModelScope's object store answers 403 to a
+/// request without one, and both hubs log it.
+fn hub_user_agent() -> String {
+    format!("magnitude-inference/{}", env!("CARGO_PKG_VERSION"))
+}
+
 pub(crate) fn build_metadata_http_client() -> Result<reqwest::Client, InventoryError> {
     crate::http_tls::with_extra_ca_certificates(reqwest::Client::builder())
+        .user_agent(hub_user_agent())
         .connect_timeout(HUB_HTTP_CONNECT_TIMEOUT)
         .timeout(HUB_HTTP_REQUEST_TIMEOUT)
         .build()
@@ -401,10 +408,7 @@ fn hub_client(config: &InventoryConfig, token: Option<String>) -> Result<HFClien
     let mut builder = HFClient::builder().cache_dir(config.root.join("hub"));
     let extra_certs = crate::http_tls::extra_ca_certificates_from_env();
     if !extra_certs.is_empty() {
-        let mut client_builder = reqwest::Client::builder().user_agent(format!(
-            "magnitude-inference/{}",
-            env!("CARGO_PKG_VERSION")
-        ));
+        let mut client_builder = reqwest::Client::builder().user_agent(hub_user_agent());
         for cert in extra_certs {
             client_builder = client_builder.add_root_certificate(cert);
         }
@@ -424,11 +428,35 @@ fn hub_client(config: &InventoryConfig, token: Option<String>) -> Result<HFClien
         .map_err(|error| InventoryError::Upstream(error.to_string()))
 }
 
+/// The credential each hub is presented, kept apart because a token is only valid where its hub
+/// issued it.
+#[derive(Default)]
+struct HubCredentials {
+    hugging_face: Option<HubCredential>,
+    model_scope: Option<String>,
+}
+
+/// Which hub publishes each repository the catalog resolves from, and the hub an unlisted
+/// repository is looked for on.
+struct CatalogHubs {
+    repositories: BTreeMap<String, crate::hub::HubSource>,
+}
+
+/// The catalog's own declaration of hubs, or none when it cannot be read: a repository the catalog
+/// does not name is then looked for on ModelScope, as its default.
+fn catalog_hubs() -> CatalogHubs {
+    CatalogHubs {
+        repositories: crate::catalog::model_catalog_hubs().unwrap_or_default(),
+    }
+}
+
 pub struct ManagedModelStore {
     pub(crate) config: InventoryConfig,
     pub(crate) volume: Arc<crate::download::VolumeWrites>,
     pub(crate) client: HFClient,
-    hub_credential: Arc<RwLock<Option<HubCredential>>>,
+    hub_credentials: Arc<RwLock<HubCredentials>>,
+    /// Which hub publishes each catalog repository, and the one an unlisted repository uses.
+    hubs: Arc<CatalogHubs>,
     pub(crate) http: reqwest::Client,
     pub(crate) models: Arc<RwLock<BTreeMap<InventoryEntryId, InventoryModel>>>,
     pub(crate) operations:
@@ -504,7 +532,8 @@ impl Clone for ManagedModelStore {
             config: self.config.clone(),
             volume: Arc::clone(&self.volume),
             client: self.client.clone(),
-            hub_credential: Arc::clone(&self.hub_credential),
+            hub_credentials: Arc::clone(&self.hub_credentials),
+            hubs: Arc::clone(&self.hubs),
             http: self.http.clone(),
             models: Arc::clone(&self.models),
             operations: Arc::clone(&self.operations),
@@ -722,7 +751,8 @@ impl ManagedModelStore {
                 download_slots: Arc::new(tokio::sync::Semaphore::new(config.max_concurrent_downloads)),
                 config,
                 client,
-                hub_credential: Arc::new(RwLock::new(None)),
+                hub_credentials: Arc::new(RwLock::new(HubCredentials::default())),
+                hubs: Arc::new(catalog_hubs()),
                 http,
                 models: Arc::new(RwLock::new(BTreeMap::new())),
                 operations: Arc::new(tokio::sync::Mutex::new(BTreeMap::new())),
@@ -1053,10 +1083,71 @@ impl ManagedModelStore {
     }
 
     pub(crate) fn hub_credential(&self) -> Option<HubCredential> {
-        self.hub_credential
+        self.hub_credentials
             .read()
             .ok()
-            .and_then(|credential| credential.clone())
+            .and_then(|credentials| credentials.hugging_face.clone())
+    }
+
+    /// The hub `repository` is read from and the endpoint remote reads address it at.
+    pub(crate) fn hub_route(&self, repository: &str) -> (crate::hub::HubSource, String) {
+        let source = self.hub_source(repository);
+        let endpoint = match source {
+            crate::hub::HubSource::HuggingFace => self.client.endpoint().to_owned(),
+            crate::hub::HubSource::ModelScope => crate::hub::MODELSCOPE_ENDPOINT.to_owned(),
+        };
+        (source, endpoint)
+    }
+
+    /// The hub that publishes `repository`: what the catalog declares, and [`HubSource::UNLISTED`]
+    /// for a repository it does not name.
+    #[must_use]
+    pub(crate) fn hub_source(&self, repository: &str) -> crate::hub::HubSource {
+        self.hubs
+            .repositories
+            .get(repository)
+            .copied()
+            .unwrap_or(crate::hub::HubSource::UNLISTED)
+    }
+
+    /// The token presented on `source`'s requests, when one is configured for it.
+    #[must_use]
+    pub(crate) fn hub_token_for(&self, source: crate::hub::HubSource) -> Option<String> {
+        match source {
+            crate::hub::HubSource::HuggingFace => self.hub_token(),
+            crate::hub::HubSource::ModelScope => self.model_scope_token(),
+        }
+    }
+
+    /// The ModelScope token presented on ModelScope requests, when one is configured.
+    #[must_use]
+    pub fn model_scope_token(&self) -> Option<String> {
+        self.hub_credentials
+            .read()
+            .ok()
+            .and_then(|credentials| credentials.model_scope.clone())
+    }
+
+    /// Replaces the ModelScope token presented on every later ModelScope request; `None` makes them
+    /// anonymous. Every clone of this store shares it.
+    pub fn configure_model_scope_token(&self, token: Option<String>) -> Result<(), InventoryError> {
+        let token = match token {
+            Some(token) => {
+                let token = token.trim().to_owned();
+                if token.is_empty() {
+                    return Err(InventoryError::InvalidRequest(
+                        "a ModelScope token must not be empty".to_owned(),
+                    ));
+                }
+                Some(token)
+            }
+            None => None,
+        };
+        self.hub_credentials
+            .write()
+            .map_err(|_| InventoryError::Internal("Hub credential lock poisoned".to_owned()))?
+            .model_scope = token;
+        Ok(())
     }
 
     /// Replaces the Hugging Face token presented on every later Hub request; `None` makes them
@@ -1077,11 +1168,10 @@ impl ManagedModelStore {
             }
             None => None,
         };
-        *self
-            .hub_credential
+        self.hub_credentials
             .write()
-            .map_err(|_| InventoryError::Internal("Hub credential lock poisoned".to_owned()))? =
-            credential;
+            .map_err(|_| InventoryError::Internal("Hub credential lock poisoned".to_owned()))?
+            .hugging_face = credential;
         Ok(())
     }
 
