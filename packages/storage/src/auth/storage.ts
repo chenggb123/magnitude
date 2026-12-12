@@ -8,12 +8,14 @@ import { readStructuredFile } from "../io/structured-file";
 import { GlobalStorage } from "../services";
 import {
   HuggingFaceCredentialSchema,
+  ModelScopeCredentialSchema,
   isValidAuthInfo,
   type AuthInfo,
 } from "../types/auth";
 import type { AuthStorageShape } from "./contracts";
 
 const encodeHuggingFace = Schema.encodeSync(HuggingFaceCredentialSchema);
+const encodeModelScope = Schema.encodeSync(ModelScopeCredentialSchema);
 
 function normalizeAuthData(data: unknown): Record<string, AuthInfo> {
   if (typeof data !== "object" || data === null) return {};
@@ -100,6 +102,24 @@ export function makeAuthStorage(): Effect.Effect<
 
       setHuggingFace: (credential) =>
         io.writeSecureJsonFile(g.huggingFaceFile, encodeHuggingFace(credential)),
+
+      getModelScope: readStructuredFile(g.modelScopeFile, ModelScopeCredentialSchema).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.flatMap((result) => {
+          switch (result._tag) {
+            case "Missing": return Effect.succeed(Option.none());
+            case "Invalid": return Effect.fail(
+              new SchemaDecodeError({ path: g.modelScopeFile, message: result.error.reason })
+            );
+            case "Present": return Effect.succeed(Option.some(result.value));
+          }
+        })
+      ),
+
+      setModelScope: (credential) =>
+        io.writeSecureJsonFile(g.modelScopeFile, encodeModelScope(credential)),
+
+      removeModelScope: io.removeFileIfExists(g.modelScopeFile),
 
       removeHuggingFace: io.removeFileIfExists(g.huggingFaceFile),
     };

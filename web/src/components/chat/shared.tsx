@@ -3,13 +3,14 @@ import { Atom, Result, useAtomMount, useAtomValue } from "@effect-atom/atom-reac
 import { Cause, Effect, Fiber, Option, Stream } from "effect"
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react"
 import { writeClipboardText } from "../../lib/clipboard"
+import { getResolvedLanguage, t, useTranslate } from "../../i18n/language"
 export const none = Option.none
 export const value = <A,>(option: Option.Option<A>) =>
   Option.getOrUndefined(option)
 export const number = (n: number) =>
-  n.toLocaleString(undefined, { maximumFractionDigits: 1 })
+  n.toLocaleString(getResolvedLanguage(), { maximumFractionDigits: 1 })
 /** A count of tokens: "1 token", "20 tokens". */
-export const tokens = (n: number) => `${number(n)} ${n === 1 ? "token" : "tokens"}`
+export const tokens = (n: number) => n === 1 ? t("1 token") : t("{count} tokens", { count: number(n) })
 export const seconds = (ms: number) =>
   `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)}s`
 
@@ -44,19 +45,20 @@ export const sentAt = (time: number, now: number) => {
   const hours = Math.floor(minutes / 60)
   if (hours < 24) return `${hours}hr ago`
   const date = new Date(time)
-  const day = date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(date.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) })
-  const clock = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(/\s?([AaPp])\.?[Mm]\.?$/, (_, half: string) => `${half.toLowerCase()}m`)
+  const day = date.toLocaleDateString(getResolvedLanguage(), { month: "short", day: "numeric", ...(date.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) })
+  const clock = date.toLocaleTimeString(getResolvedLanguage(), { hour: "numeric", minute: "2-digit" }).replace(/\s?([AaPp])\.?[Mm]\.?$/, (_, half: string) => `${half.toLowerCase()}m`)
   return `${day}, ${clock}`
 }
 
 /** `sentAt` for a message, kept current while it shows. */
 export function SentAt({ time }: { time: number }) {
   const now = useNow()
-  return <time dateTime={new Date(time).toISOString()} title={new Date(time).toLocaleString()}>{sentAt(time, now)}</time>
+  return <time dateTime={new Date(time).toISOString()} title={new Date(time).toLocaleString(getResolvedLanguage())}>{sentAt(time, now)}</time>
 }
 
 /** Copying a message's text, shown with its time when the message is hovered. */
 export function CopyText({ text, label, notify }: { text: string; label: string; notify: (text: string) => void }) {
+  const t = useTranslate()
   const [copied, setCopied] = useState(false)
   const copying = useRef<Fiber.RuntimeFiber<void, never> | null>(null)
   useAtomMount(useMemo(() => Atom.make(Effect.addFinalizer(() =>
@@ -74,7 +76,7 @@ export function CopyText({ text, label, notify }: { text: string; label: string;
     ))
   }
   return (
-    <button type="button" className="chat-message-action" aria-label={copied ? "Copied" : label} title={label} disabled={text.length === 0} onClick={copy}>
+    <button type="button" className="chat-message-action" aria-label={copied ? t("Copied") : label} title={label} disabled={text.length === 0} onClick={copy}>
       {copied ? <CheckIcon /> : <CopyIcon />}
     </button>
   )

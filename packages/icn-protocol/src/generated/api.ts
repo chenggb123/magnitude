@@ -142,6 +142,18 @@ export const checkHuggingFaceRepository = HttpApiEndpoint.post(
     { status: 500 },
   )
 
+export const configureHubPreference = HttpApiEndpoint.put("configureHubPreference", "/api/v1/sources/preference")
+  .setPayload(
+    S.suspend(
+      (): S.Schema<Schemas.HubSourcePreference, Schemas.HubSourcePreferenceEncoded> => Schemas.HubSourcePreference,
+    ),
+  )
+  .addSuccess(S.Void, { status: 204 })
+  .addError(
+    S.suspend((): S.Schema<Schemas.ErrorResponse, Schemas.ErrorResponseEncoded> => Schemas.ErrorResponse),
+    { status: 500 },
+  )
+
 export const configureHuggingFaceCredential = HttpApiEndpoint.put(
   "configureHuggingFaceCredential",
   "/api/v1/sources/hugging-face/credential",
@@ -176,6 +188,25 @@ export const configureLocalModels = HttpApiEndpoint.put("configureLocalModels", 
     ),
     { status: 200 },
   )
+  .addError(
+    S.suspend((): S.Schema<Schemas.ErrorResponse, Schemas.ErrorResponseEncoded> => Schemas.ErrorResponse),
+    { status: 400 },
+  )
+  .addError(
+    S.suspend((): S.Schema<Schemas.ErrorResponse, Schemas.ErrorResponseEncoded> => Schemas.ErrorResponse),
+    { status: 500 },
+  )
+
+export const configureModelScopeCredential = HttpApiEndpoint.put(
+  "configureModelScopeCredential",
+  "/api/v1/sources/model-scope/credential",
+)
+  .setPayload(
+    S.suspend(
+      (): S.Schema<Schemas.ModelScopeCredential, Schemas.ModelScopeCredentialEncoded> => Schemas.ModelScopeCredential,
+    ),
+  )
+  .addSuccess(S.Void, { status: 204 })
   .addError(
     S.suspend((): S.Schema<Schemas.ErrorResponse, Schemas.ErrorResponseEncoded> => Schemas.ErrorResponse),
     { status: 400 },
@@ -823,7 +854,9 @@ export const ExploreGroup = HttpApiGroup.make("explore").add(getExplore)
 
 export const HuggingFaceGroup = HttpApiGroup.make("huggingFace")
   .add(checkHuggingFaceRepository)
+  .add(configureHubPreference)
   .add(configureHuggingFaceCredential)
+  .add(configureModelScopeCredential)
   .add(resolveHuggingFaceRepository)
   .add(searchHuggingFaceModels)
 

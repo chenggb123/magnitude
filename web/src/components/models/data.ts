@@ -9,10 +9,14 @@ import type { RunnableFamily } from "./explore-view"
 import type { OwnedModel, UnrunnableFile } from "./your-models"
 import type { GpuSplitSlice, PlacementPhrase, PlacementTier, QuantView } from "./view"
 import { interconnectLabel } from "./parts"
+import { t } from "../../i18n/language"
 
 export const methodName: Record<SpeculativeMethod["_tag"], string> = { Mtp: "MTP", DFlash: "DFlash", DFlash2: "DFlash 2", DSpark: "DSpark", LiLiCorr: "LiLiCorr" }
 
-const foundSourceName = { HuggingFaceCache: "HF cache", LmStudio: "LM Studio", LlamaCpp: "llama.cpp", Ollama: "Ollama", Folder: "Folder" } as const
+const foundSourceName = (source: keyof typeof discoveredSourceNames): string => discoveredSourceNames[source]()
+const discoveredSourceNames = {
+  HuggingFaceCache: () => t("HF cache"), LmStudio: () => t("LM Studio"), LlamaCpp: () => t("llama.cpp"), Ollama: () => t("Ollama"), Folder: () => t("Folder"),
+}
 
 const developerOf = (model: LocalModel): Option.Option<LocalModelDeveloper> =>
   Option.match(model.explore, { onSome: explore => Option.some(explore.developer), onNone: () => model.presentation.developer })
@@ -206,7 +210,7 @@ const failureOf = (model: LocalModel, commandStatus?: LocalModelCommandStatus): 
     const notice = modelCommandNotice(loadFailure)
     const severity = notice.severity ?? "error"
     return {
-      label: severity === "info" ? notice.title : "Couldn’t load",
+      label: severity === "info" ? notice.title : t("Couldn’t load"),
       summary: notice.description ? `${notice.title}. ${notice.description}` : notice.title,
       detail: Option.match(loadFailure.rejection, { onNone: () => null, onSome: rejection => rejection.message || null }),
       severity,
@@ -265,10 +269,10 @@ export const discoveredModel = (model: LocalModel): DiscoveredModel | null => {
     name: model.presentation.displayName,
     lab: developer ? labForDeveloper(developer.lab) : undefined,
     bits: Option.getOrElse(quantBitWidth(model.presentation.variantLabel), () => 0),
-    source: origin.source._tag === "Folder" ? directoryOf(origin.source.path).split(/[\\/]/).pop() ?? "Folder" : foundSourceName[origin.source._tag],
+    source: origin.source._tag === "Folder" ? directoryOf(origin.source.path).split(/[\\/]/).pop() ?? "Folder" : foundSourceName(origin.source._tag),
     fromHuggingFaceCache: origin.source._tag === "HuggingFaceCache",
     warning: model.modelId.startsWith("local:")
-      ? Option.isSome(model.presentation.variantOf) ? "Source unknown: Magnitude knows which model this is but not which Hugging Face repo it came from." : "Unknown model: Magnitude can’t tell which model this file is."
+      ? Option.isSome(model.presentation.variantOf) ? t("Source unknown: Magnitude knows which model this is but not which Hugging Face repo it came from.") : t("Unknown model: Magnitude can’t tell which model this file is.")
       : null,
   }
 }

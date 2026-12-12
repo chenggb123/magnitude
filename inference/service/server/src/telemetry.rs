@@ -511,6 +511,7 @@ mod tests {
         .unwrap();
         config.local_models.roots.clear();
         config.hub_endpoint = Some(endpoint);
+        config.hub_preference = magnitude_service_models::HubPreference::HuggingFace;
         let store = std::sync::Arc::new(
             magnitude_service_models::ManagedModelStore::open(config, std::sync::Arc::new(|_| Ok::<u64, std::convert::Infallible>(u64::MAX)))
                 .await

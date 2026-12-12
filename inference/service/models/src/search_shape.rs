@@ -501,11 +501,13 @@ async fn read_repository_model(
                     })
                     .collect::<Vec<_>>();
                 let references = references.iter().map(Vec::as_slice).collect::<Vec<_>>();
-                let token = models.hub_token();
+                let (source, endpoint) = models.hub_route(repository);
+                let token = models.hub_token_for(source);
                 let mut remote = crate::preview::RemoteRanges::new(
                     &models.http,
                     token.as_deref(),
-                    models.client.endpoint(),
+                    source,
+                    &endpoint,
                     repository,
                     commit,
                     &primary.path,
@@ -585,9 +587,10 @@ impl ManagedModelStore {
         commit: &str,
         path: &Path,
     ) -> Result<Vec<u8>, InventoryError> {
-        let url = crate::preview::resolve_url(self.client.endpoint(), repository, commit, path)?;
+        let (source, endpoint) = self.hub_route(repository);
+        let url = crate::preview::resolve_url(source, &endpoint, repository, commit, path)?;
         let range = format!("bytes=0-{}", SHAPE_PREFIX_BYTES - 1);
-        let token = self.hub_token();
+        let token = self.hub_token_for(source);
         let (mut response, _) =
             crate::preview::send_with_credential_fallback(token.as_deref(), || {
                 self.http.get(url.clone()).header(RANGE, &range)

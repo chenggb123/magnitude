@@ -5,12 +5,15 @@ import type { ChatDefaultsKey, ChatRequestSettings } from "@magnitudedev/client-
 import { CaretDownIcon, CaretRightIcon } from "@phosphor-icons/react"
 import { Input } from "../ui/input"
 import { none, number, value } from "./shared"
+import { useTranslate } from "../../i18n/language"
+import { T } from "../../i18n/translate"
 
 export function ChangedDot() {
+  const t = useTranslate()
   return (
     <span
       role="img"
-      aria-label="Changed"
+      aria-label={t("Changed")}
       className="inline-block size-1.5 shrink-0 rounded-full bg-blue-600 dark:bg-blue-400"
     />
   )
@@ -76,6 +79,7 @@ export function ChatSettingsFields({
   maxOutput?: number
   changed: ReadonlySet<ChatDefaultsKey>
 }) {
+  const t = useTranslate()
   const [advanced, setAdvanced] = useState(false)
   const [stopText, setStopText] = useState(() => formatStopSequences(s.stop))
   // Typed text stays as typed while it means these stops; a reset replaces it.
@@ -116,7 +120,7 @@ export function ChatSettingsFields({
         min={min}
         max={max}
         step={step}
-        placeholder={key === "seed" ? "Random" : "—"}
+        placeholder={key === "seed" ? t("Random") : "—"}
         disabled={key === "maxOutputTokens" && maxOutput === undefined && Option.isNone(s.maxOutputTokens)}
         value={value(s[key]) ?? defaults[key] ?? ""}
         onChange={(e) =>
@@ -132,9 +136,9 @@ export function ChatSettingsFields({
   )
   return (
     <>
-      <Setting title="System prompt" changed={changed("systemPrompt")}>
+      <Setting title={t("System prompt")} changed={changed("systemPrompt")}>
         <textarea
-          aria-label="System prompt"
+          aria-label={t("System prompt")}
           rows={4}
           maxLength={65_536}
           value={s.systemPrompt}
@@ -143,12 +147,12 @@ export function ChatSettingsFields({
         />
       </Setting>
       <Setting
-        title="Temperature"
+        title={t("Temperature")}
         value={temperature}
         changed={changed("temperature")}
       >
         <input
-          aria-label="Temperature"
+          aria-label={t("Temperature")}
           type="range"
           min="0"
           max="2"
@@ -160,8 +164,8 @@ export function ChatSettingsFields({
           className="w-full accent-blue-700"
         />
         <div className="mt-2 flex justify-between text-[11px] text-slate-500">
-          <span>Precise</span>
-          <span>Creative</span>
+          <span>{t("Precise")}</span>
+          <span>{t("Creative")}</span>
         </div>
       </Setting>
       {numeric("Max output tokens", "maxOutputTokens", 1, 2_000_000)}
@@ -173,16 +177,16 @@ export function ChatSettingsFields({
           className="flex w-full items-center justify-between text-[13px] font-medium"
         >
           <span className="inline-flex items-center gap-1.5">
-            Advanced
+            {t("Advanced")}
             {!advanced && advancedKeys.some(changed) && <ChangedDot />}
           </span>
           {advanced ? <CaretDownIcon /> : <CaretRightIcon />}
         </button>
         {advanced && (
           <>
-            <Setting title="Top P" value={value(s.topP) ?? 0.95} changed={changed("topP")}>
+            <Setting title={t("Top P")} value={value(s.topP) ?? 0.95} changed={changed("topP")}>
               <input
-                aria-label="Top P"
+                aria-label={t("Top P")}
                 type="range"
                 min=".01"
                 max="1"
@@ -206,10 +210,10 @@ export function ChatSettingsFields({
             {numeric("Presence penalty", "presencePenalty", -2, 2, 0.1)}
             {numeric("Frequency penalty", "frequencyPenalty", -2, 2, 0.1)}
             {numeric("Seed", "seed", 0, 0xffffffff)}
-            <Setting title="Stop sequences" changed={changed("stop")}>
+            <Setting title={t("Stop sequences")} changed={changed("stop")}>
               <textarea
-                aria-label="Stop sequences"
-                placeholder="One sequence per line"
+                aria-label={t("Stop sequences")}
+                placeholder={t("One sequence per line")}
                 rows={3}
                 value={shownStopText}
                 onChange={(e) => {
@@ -219,7 +223,7 @@ export function ChatSettingsFields({
                 className="w-full rounded-md border border-slate-300 bg-white p-2 text-[13px] dark:border-slate-700 dark:bg-slate-900"
               />
               <p className="mt-2 text-xs leading-5 text-slate-500">
-                One per line. Use {"\\n"} for a newline.
+                <T message="One per line. Use {newline} for a newline." params={{ newline: <code>\n</code> }} />
               </p>
             </Setting>
           </>
@@ -228,10 +232,10 @@ export function ChatSettingsFields({
       <div className="mt-6 border-t border-slate-200 pt-5 dark:border-slate-750">
         <div className="flex items-center justify-between text-[13px]">
           <span className="inline-flex items-center gap-2 font-medium">
-            Context window
+            {t("Context window")}
             {contextMode === "custom" && (
               <span className="rounded border border-slate-300 px-1.5 text-[11px] font-medium text-slate-600 dark:border-slate-600 dark:text-slate-300">
-                Custom
+                {t("Custom")}
               </span>
             )}
           </span>
@@ -245,17 +249,17 @@ export function ChatSettingsFields({
         </div>
         <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
           {contextMode === "custom"
-            ? "Applies to Chat, the local API, and connected coding agents. "
+            ? t("Applies to Chat, the local API, and connected coding agents. ")
             : contextMode === "auto-limited" || contextLimit !== undefined
-              ? "Largest context that fits on this computer. Lower it to free memory or increase speed. "
-              : "Full context window supported by this model. "}
+              ? t("Largest context that fits on this computer. Lower it to free memory or increase speed. ")
+              : t("Full context window supported by this model. ")}
           {onOpenModels && (
             <button
               type="button"
               onClick={onOpenModels}
               className="font-medium text-blue-700 hover:underline dark:text-blue-400"
             >
-              Change in Models
+              {t("Change in Models")}
             </button>
           )}
         </p>

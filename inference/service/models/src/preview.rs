@@ -38,6 +38,8 @@ const MAX_HUB_METADATA_BYTES: usize = 16 * 1024 * 1024;
 const MAX_HUB_SIBLINGS: usize = 100_000;
 const MAX_HUB_SEARCH_RESULTS: u32 = 50;
 const MAX_HUB_SEARCH_QUERY_BYTES: usize = 200;
+/// How many of a ModelScope result page's repositories are read at once for their commits.
+const MAX_MODEL_SCOPE_COMMIT_READS: usize = 6;
 const HUB_SEARCH_TTL: Duration = Duration::from_secs(300);
 const MAX_HUB_SEARCH_CACHE_ENTRIES: usize = 256;
 const MAX_MODEL_COMPONENTS: u32 = 256;
@@ -87,6 +89,35 @@ impl HuggingFaceDiscovery {
             searches: tokio::sync::Mutex::new(BTreeMap::new()),
             checks: tokio::sync::Semaphore::new(CONCURRENT_CHECKS),
         }
+    }
+
+    /// One page of ModelScope's own search, filtered to what this store offers and asks for.
+    async fn search_uncached_model_scope(
+        &self,
+        query: &str,
+        include_catalog: bool,
+        request: &HuggingFaceModelSearchRequest,
+    ) -> Result<HuggingFaceModelSearchResults, InventoryError> {
+        let page = request
+            .cursor
+            .as_deref()
+            .and_then(|cursor| cursor.parse::<u32>().ok())
+            .unwrap_or(1);
+        let (mut results, total_count) = model_scope_search(
+            &self.models.http,
+            self.models.model_scope_token().as_deref(),
+            query,
+            request.limit,
+            page,
+        )
+        .await?;
+        let catalog_repositories = self.lineage.repositories();
+        if !include_catalog {
+            results.retain(|result| !catalog_repositories.contains(&result.repository.to_lowercase()));
+        }
+        let next_cursor = (total_count > u64::from(page) * u64::from(request.limit))
+            .then(|| (page + 1).to_string());
+        Ok(HuggingFaceModelSearchResults { results, next_cursor })
     }
 
     async fn search_uncached(
@@ -372,9 +403,10 @@ impl HuggingFaceModelCatalog for HuggingFaceDiscovery {
                 )));
             }
             let cache_key = format!(
-                "{}:{}:{}:{}",
+                "{}:{}:{:?}:{}:{}",
                 query.to_lowercase(),
                 include_catalog,
+                self.models.hub_preference(),
                 request.limit,
                 request.cursor.as_deref().unwrap_or_default()
             );
@@ -385,7 +417,28 @@ impl HuggingFaceModelCatalog for HuggingFaceDiscovery {
                     return Ok(result.clone());
                 }
             }
-            let result = self.search_uncached(query, include_catalog, &request).await?;
+            let preference = self.models.hub_preference();
+            let result = match preference.search_source() {
+                Some(crate::hub::HubSource::ModelScope) => {
+                    match self
+                        .search_uncached_model_scope(query, include_catalog, &request)
+                        .await
+                    {
+                        Ok(result) if !result.results.is_empty() => Ok(result),
+                        Ok(empty) if !preference.falls_back() => Ok(empty),
+                        Ok(_) => self.search_uncached(query, include_catalog, &request).await,
+                        Err(error) if preference.falls_back() => {
+                            tracing::warn!(
+                                reason = %error,
+                                "ModelScope search failed; asking Hugging Face"
+                            );
+                            self.search_uncached(query, include_catalog, &request).await
+                        }
+                        Err(error) => Err(error),
+                    }
+                }
+                _ => self.search_uncached(query, include_catalog, &request).await,
+            }?;
             let mut searches = self.searches.lock().await;
             searches.insert(cache_key, (Instant::now(), result.clone()));
             if searches.len() > MAX_HUB_SEARCH_CACHE_ENTRIES
@@ -445,6 +498,150 @@ impl HuggingFaceModelCatalog for HuggingFaceDiscovery {
             Ok(())
         })
     }
+
+    fn configure_model_scope_credential(
+        &self,
+        credential: magnitude_service_contracts::ModelScopeCredential,
+    ) -> BoxFuture<'_, Result<(), InventoryError>> {
+        Box::pin(async move {
+            self.models.configure_model_scope_token(credential.token)?;
+            // Search rows hold what this credential could read; the next search reads again.
+            self.searches.lock().await.clear();
+            Ok(())
+        })
+    }
+
+    fn configure_hub_preference(
+        &self,
+        preference: magnitude_service_contracts::HubSourcePreference,
+    ) -> BoxFuture<'_, Result<(), InventoryError>> {
+        Box::pin(async move {
+            self.models.configure_hub_preference(hub_preference(preference))?;
+            // A page's rows came from the other hub; the next search asks the chosen one.
+            self.searches.lock().await.clear();
+            Ok(())
+        })
+    }
+}
+
+/// One page of ModelScope's search, most downloaded first: its OpenAPI lists GGUF repositories
+/// with the fields a result carries, and each result's commit is read from its own listing.
+async fn model_scope_search(
+    http: &reqwest::Client,
+    token: Option<&str>,
+    query: &str,
+    limit: u32,
+    page: u32,
+) -> Result<(Vec<HuggingFaceModelSearchResult>, u64), InventoryError> {
+    let mut url = reqwest::Url::parse(crate::hub::MODELSCOPE_ENDPOINT)
+        .map_err(|error| InventoryError::Internal(error.to_string()))?;
+    url.path_segments_mut()
+        .map_err(|()| InventoryError::Internal("invalid ModelScope endpoint".to_owned()))?
+        .pop_if_empty()
+        .extend(["openapi", "v1", "models"]);
+    {
+        let mut pairs = url.query_pairs_mut();
+        if !query.is_empty() {
+            pairs.append_pair("search", query);
+        }
+        pairs
+            .append_pair("filter.library", "gguf")
+            .append_pair("sort", "downloads")
+            .append_pair("page_number", &page.to_string())
+            .append_pair("page_size", &limit.to_string());
+    }
+    let mut http_request = http.get(url);
+    if let Some(token) = token {
+        http_request = http_request.bearer_auth(token);
+    }
+    let response = http_request
+        .send()
+        .await
+        .map_err(|error| InventoryError::Upstream(error.to_string()))?;
+    let status = response.status();
+    let body = response
+        .text()
+        .await
+        .map_err(|error| InventoryError::Upstream(error.to_string()))?;
+    if !status.is_success() {
+        return Err(InventoryError::Upstream(format!(
+            "ModelScope search returned HTTP {status}"
+        )));
+    }
+    let listed: ModelScopeSearchListing = serde_json::from_str(&body).map_err(|error| {
+        InventoryError::Upstream(format!("ModelScope search is not readable: {error}"))
+    })?;
+    let data = listed
+        .data
+        .ok_or_else(|| InventoryError::Upstream("ModelScope search carried no data".to_owned()))?;
+    let total_count = data.total_count;
+    let commits = futures_util::stream::iter(data.models.into_iter())
+        .map(|model| {
+            let http = http.clone();
+            let token = token.map(ToOwned::to_owned);
+            async move {
+                let repo = crate::hub::HubRepository::on_model_scope(model.id.clone(), http, token);
+                repo.revision("master")
+                    .await
+                    .ok()
+                    .map(|revision| (model, revision.commit))
+            }
+        })
+        .buffer_unordered(MAX_MODEL_SCOPE_COMMIT_READS)
+        .filter_map(|resolved| async move { resolved })
+        .collect::<Vec<_>>()
+        .await;
+    let mut results = commits
+        .into_iter()
+        .map(|(model, commit)| HuggingFaceModelSearchResult {
+            repository: model.id,
+            commit,
+            last_modified: model.last_modified,
+            downloads: model.downloads,
+            likes: model.likes,
+            gated: model.gated,
+            private: model.private,
+            tags: model.tags,
+            architecture: None,
+            developer: None,
+            version_count: None,
+            base: None,
+        })
+        .collect::<Vec<_>>();
+    results.sort_by(|left, right| right.downloads.cmp(&left.downloads));
+    Ok((results, total_count))
+}
+
+/// One page of ModelScope's search: the repositories it lists and how many there are in all.
+#[derive(Debug, Deserialize)]
+struct ModelScopeSearchListing {
+    #[serde(default)]
+    data: Option<ModelScopeSearchData>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ModelScopeSearchData {
+    #[serde(default)]
+    models: Vec<ModelScopeSearchModel>,
+    #[serde(default)]
+    total_count: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct ModelScopeSearchModel {
+    id: String,
+    #[serde(default)]
+    downloads: Option<u64>,
+    #[serde(default)]
+    likes: Option<u64>,
+    #[serde(default)]
+    last_modified: Option<String>,
+    #[serde(default)]
+    gated: bool,
+    #[serde(default)]
+    private: bool,
+    #[serde(default)]
+    tags: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -460,22 +657,111 @@ pub async fn refresh_hugging_face_repository(
     request: HuggingFaceRepositoryRequest,
 ) -> Result<HuggingFaceRepositorySnapshot, InventoryError> {
     validate_repository_request(&request)?;
-    let cache_key = repository_cache_key(models.client.endpoint(), &request);
+    let (source, endpoint) = models.hub_route(&request.repository);
+    let cache_key = hub_repository_cache_key(models, &request);
     let cached = models
         .cache
         .read_index::<CachedHuggingFaceRepositorySnapshot>(
             ModelIndexKind::HuggingFaceRepositorySnapshot,
             &cache_key,
         );
-    refresh_hub_repository_snapshot(
-        models,
-        &models.http,
-        models.client.endpoint(),
-        request,
-        cache_key,
-        cached,
-    )
-    .await
+    match source {
+        crate::hub::HubSource::HuggingFace => {
+            refresh_hub_repository_snapshot(
+                models,
+                &models.http,
+                &endpoint,
+                request,
+                cache_key,
+                cached,
+            )
+            .await
+        }
+        crate::hub::HubSource::ModelScope => {
+            model_scope_repository_snapshot(models, request, cache_key, cached).await
+        }
+    }
+}
+
+/// A ModelScope repository's snapshot: its revision's files, and what ModelScope says about it.
+async fn model_scope_repository_snapshot(
+    models: &ManagedModelStore,
+    request: HuggingFaceRepositoryRequest,
+    cache_key: String,
+    cached: Option<CachedHuggingFaceRepositorySnapshot>,
+) -> Result<HuggingFaceRepositorySnapshot, InventoryError> {
+    let token = models.model_scope_token();
+    let repo = crate::hub::HubRepository::on_model_scope(
+        request.repository.clone(),
+        models.http.clone(),
+        token,
+    );
+    let revision = repo
+        .revision(&request.revision)
+        .await
+        .map_err(|error| InventoryError::Upstream(error.message()))?;
+    if let Some(cached) = &cached
+        && cached.snapshot.commit == revision.commit
+    {
+        return Ok(cached.snapshot.clone());
+    }
+    let detail = repo
+        .detail()
+        .await
+        .map_err(|error| InventoryError::Upstream(error.message()))?;
+    let mut gguf_files = revision
+        .files
+        .iter()
+        .filter(|file| valid_gguf_path(Path::new(&file.path)))
+        .map(|file| HuggingFaceRepositoryFile {
+            path: PathBuf::from(&file.path),
+            size_bytes: file.size,
+            content: file
+                .sha256
+                .clone()
+                .map(|value| magnitude_service_contracts::ContentIdentity::Sha256 { value })
+                .unwrap_or(magnitude_service_contracts::ContentIdentity::Unknown),
+        })
+        .collect::<Vec<_>>();
+    gguf_files.sort_by(|left, right| left.path.cmp(&right.path));
+    if gguf_files.is_empty() {
+        return Err(hub_repository_without_gguf());
+    }
+    let mut base_models = detail
+        .tags
+        .iter()
+        .filter_map(|tag| {
+            tag.strip_prefix("base_model:quantized:")
+                .or_else(|| tag.strip_prefix("base_model:"))
+                .map(ToOwned::to_owned)
+        })
+        .collect::<Vec<_>>();
+    base_models.sort();
+    base_models.dedup();
+    let snapshot = HuggingFaceRepositorySnapshot {
+        repository: request.repository,
+        commit: revision.commit,
+        last_modified: detail.last_modified,
+        downloads: detail.downloads,
+        likes: detail.likes,
+        gated: detail.gated,
+        private: detail.private,
+        license: detail.license,
+        license_url: None,
+        base_models,
+        tags: detail.tags,
+        gguf_files,
+    };
+    models.cache.write_index(
+        ModelIndexKind::HuggingFaceRepositorySnapshot,
+        &cache_key,
+        &CachedHuggingFaceRepositorySnapshot {
+            captured_at: now(),
+            etag: None,
+            snapshot: snapshot.clone(),
+        },
+    );
+    Ok(snapshot)
 }
 
 fn validate_repository_request(
@@ -496,6 +782,28 @@ fn validate_repository_request(
 
 fn repository_cache_key(endpoint: &str, request: &HuggingFaceRepositoryRequest) -> String {
     format!("{endpoint}:{}@{}", request.repository, request.revision)
+}
+
+/// The cache key of a repository's snapshot, keyed by the hub it is read from as well.
+fn hub_repository_cache_key(
+    models: &ManagedModelStore,
+    request: &HuggingFaceRepositoryRequest,
+) -> String {
+    let (source, endpoint) = models.hub_route(&request.repository);
+    repository_cache_key(&format!("{endpoint}:{source:?}"), request)
+}
+
+/// The store's preference for the wire's.
+fn hub_preference(preference: magnitude_service_contracts::HubSourcePreference) -> crate::hub::HubPreference {
+    match preference {
+        magnitude_service_contracts::HubSourcePreference::Auto => crate::hub::HubPreference::Auto,
+        magnitude_service_contracts::HubSourcePreference::ModelScope => {
+            crate::hub::HubPreference::ModelScope
+        }
+        magnitude_service_contracts::HubSourcePreference::HuggingFace => {
+            crate::hub::HubPreference::HuggingFace
+        }
+    }
 }
 
 pub struct PreparedPreview {
@@ -1809,29 +2117,15 @@ pub(crate) async fn bounded_response_bytes(
 
 /// The Hub URL of one file of a repository at a commit.
 pub(crate) fn resolve_url(
+    source: crate::hub::HubSource,
     endpoint: &str,
     repository: &str,
     commit: &str,
     path: &Path,
 ) -> Result<reqwest::Url, InventoryError> {
-    let mut url = reqwest::Url::parse(endpoint)
-        .map_err(|error| InventoryError::Internal(error.to_string()))?;
-    {
-        let mut segments = url
-            .path_segments_mut()
-            .map_err(|()| InventoryError::Internal("invalid hub endpoint".to_owned()))?;
-        segments.pop_if_empty();
-        for segment in repository.split('/') {
-            segments.push(segment);
-        }
-        segments.push("resolve").push(commit);
-        for component in path.components() {
-            if let std::path::Component::Normal(segment) = component {
-                segments.push(&segment.to_string_lossy());
-            }
-        }
-    }
-    Ok(url)
+    source
+        .file_url(endpoint, repository, commit, path)
+        .map_err(|error| InventoryError::Internal(error.message()))
 }
 
 /// One remote file read by exact range requests. After the first request it reads from the
@@ -1849,13 +2143,14 @@ impl<'a> RemoteRanges<'a> {
     pub(crate) fn new(
         http: &'a reqwest::Client,
         token: Option<&'a str>,
+        source: crate::hub::HubSource,
         endpoint: &str,
         repository: &str,
         commit: &str,
         path: &Path,
         logical_size: u64,
     ) -> Result<Self, InventoryError> {
-        let url = resolve_url(endpoint, repository, commit, path)?;
+        let url = resolve_url(source, endpoint, repository, commit, path)?;
         Ok(Self {
             http,
             token,
@@ -1992,9 +2287,11 @@ async fn fetch_header(
     logical_size: u64,
     sharing: &crate::remote_header::Sharing<'_>,
 ) -> Result<Vec<u8>, InventoryError> {
+    let source = crate::hub::HubSource::HuggingFace;
     let mut remote = RemoteRanges::new(
         http,
         token,
+        source,
         endpoint,
         repository,
         commit,
@@ -2244,7 +2541,7 @@ pub fn cached_hugging_face_repository(
     request: &HuggingFaceRepositoryRequest,
 ) -> Option<HuggingFaceRepositorySnapshot> {
     validate_repository_request(request).ok()?;
-    let cache_key = repository_cache_key(models.client.endpoint(), request);
+    let cache_key = hub_repository_cache_key(models, request);
     models
         .cache
         .read_index::<CachedHuggingFaceRepositorySnapshot>(
@@ -2345,11 +2642,13 @@ impl ManagedModelStore {
             }
             None => {}
         }
-        let token = self.hub_token();
+        let (source, endpoint) = self.hub_route(repository);
+        let token = self.hub_token_for(source);
         let mut remote = RemoteRanges::new(
             &self.http,
             token.as_deref(),
-            self.client.endpoint(),
+            source,
+            &endpoint,
             repository,
             commit,
             &file.path,
@@ -2434,11 +2733,13 @@ impl ManagedModelStore {
                 "range exceeds the host address range".to_owned(),
             ));
         };
-        let token = self.hub_token();
+        let (source, endpoint) = self.hub_route(&snapshot.repository);
+        let token = self.hub_token_for(source);
         RemoteRanges::new(
             &self.http,
             token.as_deref(),
-            self.client.endpoint(),
+            source,
+            &endpoint,
             &snapshot.repository,
             &snapshot.commit,
             path,
@@ -2740,6 +3041,29 @@ impl ManagedModelStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// ModelScope's search, mapped the way Explore reads it: GGUF repositories with their commits.
+    /// Ignored so the suite stays offline; run it with
+    /// `cargo test -p magnitude-service-models --lib live_model_scope_search -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "reads the live ModelScope API"]
+    async fn live_model_scope_search_lists_gguf_repositories_with_commits() {
+        let http = crate::inventory::build_metadata_http_client().expect("http client");
+        let (results, total) = model_scope_search(&http, None, "Qwen3.8 GGUF", 4, 1)
+            .await
+            .expect("search");
+        println!("{total} matches; first page of {}", results.len());
+        for result in &results {
+            println!(
+                "  {} commit={} downloads={:?} gated={}",
+                result.repository, result.commit, result.downloads, result.gated
+            );
+            assert!(!result.commit.is_empty(), "a result carries its commit");
+            assert!(!result.repository.is_empty());
+        }
+        assert!(!results.is_empty());
+        assert!(total > 0);
+    }
+
 
     /// The shape [`crate::search_shape::ModelShape::from_header_prefix`] reads from `bytes`.
     fn shape_of(bytes: &[u8]) -> Option<crate::search_shape::ModelShape> {
@@ -3961,6 +4285,7 @@ mod tests {
         .unwrap();
         config.local_models.roots.clear();
         config.hub_endpoint = Some(endpoint);
+        config.hub_preference = crate::hub::HubPreference::HuggingFace;
         let store = Arc::new(ManagedModelStore::open_unbounded(config).await.unwrap());
 
         let discovery = HuggingFaceDiscovery::new(
@@ -4093,6 +4418,7 @@ mod tests {
         .unwrap();
         config.local_models.roots.clear();
         config.hub_endpoint = Some(endpoint);
+        config.hub_preference = crate::hub::HubPreference::HuggingFace;
         let store = Arc::new(ManagedModelStore::open_unbounded(config).await.unwrap());
         (temporary, store)
     }
@@ -5513,7 +5839,7 @@ mod tests {
             repository: "catalog/Llama-GGUF".to_owned(),
             revision: "a".repeat(40),
         };
-        let key = repository_cache_key(store.client.endpoint(), &request);
+        let key = hub_repository_cache_key(&store, &request);
         store.cache.write_index(
             ModelIndexKind::HuggingFaceRepositorySnapshot,
             &key,

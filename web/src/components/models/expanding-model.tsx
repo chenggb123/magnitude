@@ -3,6 +3,7 @@ import { CircleNotchIcon, StarIcon } from "@phosphor-icons/react"
 import type { ModelLab } from "../model-logo"
 import { ContextText, DownloadsCount, ModelCardShell, PlacementBar, QuantLadder, QuantList, RepositoryLink, bitWidthLabel, quantSource } from "./parts"
 import type { QuantView } from "./view"
+import { useTranslate } from "../../i18n/language"
 
 /** A model offered for download: its quant ladder, the rung chosen for this machine, and what it pairs with. */
 export interface OfferedModel {
@@ -40,6 +41,7 @@ export function ExpandingModel({ model, note, featured = false, expanded, onTogg
   context?: ((quant: QuantView) => ReactNode) | undefined
   footer?: (quant: QuantView) => ReactNode
 }) {
+  const t = useTranslate()
   const current = model.quants.find(quant => quant.key === quantChoice) ?? model.quants.find(quant => quant.key === model.recommended) ?? model.quants[0]
   if (!current) return null
   const totalQuants = model.quantCount ?? model.quants.length
@@ -58,13 +60,13 @@ export function ExpandingModel({ model, note, featured = false, expanded, onTogg
   const detail = model.catalog
     ? featured
       ? <DetailItems items={[
-          model.quants.length > 1 && <span className="whitespace-nowrap">{model.quants.length} quants</span>,
-          model.drafter && !current.drafterWithheld && <span className="whitespace-nowrap">{model.drafter.method} drafter</span>,
+          model.quants.length > 1 && <span className="whitespace-nowrap">{t("{count} quants", { count: model.quants.length })}</span>,
+          model.drafter && !current.drafterWithheld && <span className="whitespace-nowrap">{t("{method} drafter", { method: model.drafter.method })}</span>,
           current.repository ? <RepositoryLink repository={current.repository}>{quantSource(current)}</RepositoryLink> : quantSource(current),
           model.country === "US" && "🇺🇸",
         ]} />
       : <DetailItems items={[
-          current.bits > 0 && <span className="font-medium text-slate-700 dark:text-slate-300">{current.bits}-bit</span>,
+          current.bits > 0 && <span className="font-medium text-slate-700 dark:text-slate-300">{current.bits}{t("-bit")}</span>,
           current.repository ? <RepositoryLink repository={current.repository}>{quantSource(current)}</RepositoryLink> : quantSource(current),
           model.fineTuneOf && `Finetune of ${model.fineTuneOf}`,
           model.drafter && !current.drafterWithheld && model.drafter.method,
@@ -76,12 +78,12 @@ export function ExpandingModel({ model, note, featured = false, expanded, onTogg
         current.repository
           ? <RepositoryLink repository={current.repository}>{model.uploader ?? current.publisher ?? current.repository}</RepositoryLink>
           : (model.uploader ?? current.publisher ?? null),
-        multiQuantRepo && <span className="whitespace-nowrap">{totalQuants} quants</span>,
-        model.fineTuneOf && <span className="truncate">Finetune of {model.fineTuneOf}</span>,
+        multiQuantRepo && <span className="whitespace-nowrap">{t("{count} quants", { count: totalQuants })}</span>,
+        model.fineTuneOf && <span className="truncate">{t("Finetune of")} {model.fineTuneOf}</span>,
         model.country === "US" && "🇺🇸",
       ]} />
   const badge = featured
-    ? <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium leading-4 text-blue-700 dark:border-blue-500/35 dark:bg-blue-900/35 dark:text-blue-300"><StarIcon weight="fill" aria-hidden="true" className="size-3 shrink-0" />Magnitude Pick</span>
+    ? <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium leading-4 text-blue-700 dark:border-blue-500/35 dark:bg-blue-900/35 dark:text-blue-300"><StarIcon weight="fill" aria-hidden="true" className="size-3 shrink-0" />{t("Magnitude Pick")}</span>
     : undefined
   return <ModelCardShell lab={model.lab} title={model.name} badge={badge} note={note} quant={current} sizeLabel={sizeLabel}
     disclosure={model.catalog && !featured ? "check" : "chevron"} featured={featured} active={expanded} onSelect={onToggle} detail={detail}>
@@ -90,7 +92,7 @@ export function ExpandingModel({ model, note, featured = false, expanded, onTogg
       {model.catalog
         ? <QuantLadder quants={model.quants} selected={current.key} recommended={model.recommended} owned={owned} limit={model.contextLimit} onSelect={onQuantChoice} />
         : <QuantList quants={model.quants} selected={current.key} recommended={model.recommended} owned={owned} onSelect={onQuantChoice} />}
-      {model.checking && <p role="status" className="mt-2 flex items-center gap-1.5 text-xs text-slate-500"><CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />Checking this repository's other quants…</p>}
+      {model.checking && <p role="status" className="mt-2 flex items-center gap-1.5 text-xs text-slate-500"><CircleNotchIcon aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />{t("Checking this repository's other quants…")}</p>}
       {notice && <div className="mt-3 empty:hidden">{notice(current)}</div>}
       {current.fits && <div className="mt-4"><PlacementBar quant={current} /></div>}
       {/* Each slot under its own key: a drafter, context, and download all keyed by their quant would otherwise collide. */}

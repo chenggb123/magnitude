@@ -42,7 +42,8 @@ use magnitude_service_contracts::{
     HardwareInterconnect, HardwareProvider, HardwareSnapshot, HuggingFaceCredential,
     HuggingFaceModelCatalog, HuggingFaceModelSearchRequest, HuggingFaceModelSearchResults,
     HuggingFaceRepositoryCheck, HuggingFaceRepositoryCheckRequest, HuggingFaceRepositoryRequest,
-    HuggingFaceRepositorySnapshot, InventoryError, ModelStoreController, ModelStoreLocation,
+    HuggingFaceRepositorySnapshot, HubSourcePreference, InventoryError, ModelScopeCredential,
+    ModelStoreController, ModelStoreLocation,
     SetHardwareDevicesRequest, SetModelStoreRequest,
 };
 use serde::{Deserialize, Serialize};
@@ -377,6 +378,14 @@ pub fn app(state: AppState, serving: magnitude_serving::Serving) -> Router {
         .route(
             "/api/v1/sources/hugging-face/credential",
             put(configure_hugging_face_credential),
+        )
+        .route(
+            "/api/v1/sources/model-scope/credential",
+            put(configure_model_scope_credential),
+        )
+        .route(
+            "/api/v1/sources/preference",
+            put(configure_hub_preference),
         )
         .route("/v1/models", get(standard_models))
         .route("/openapi.json", get(serve_openapi))
@@ -1093,6 +1102,60 @@ async fn configure_hugging_face_credential(
         .map_err(ApiError::from_inventory)
 }
 
+#[utoipa::path(put, path = "/api/v1/sources/model-scope/credential", operation_id = "configureModelScopeCredential", tag = "hugging-face",
+    request_body(content = ModelScopeCredential, content_type = "application/json"),
+    responses(
+        (status = 204, description = "Later ModelScope requests present this token, or none when it is absent. The token is write-only: no response returns it"),
+        (status = 400, description = "Empty token", body = ErrorResponse),
+        (status = 500, description = "The credential could not be applied", body = ErrorResponse)
+    )
+)]
+#[tracing::instrument(name = "icn.model_scope.configure_credential", skip_all, err(Debug))]
+async fn configure_model_scope_credential(
+    State(state): State<AppState>,
+    Json(credential): Json<ModelScopeCredential>,
+) -> Result<StatusCode, ApiError> {
+    let catalog = state
+        .hugging_face_catalog
+        .as_ref()
+        .ok_or_else(|| ApiError::server("model discovery is not configured"))?;
+    if credential
+        .token
+        .as_deref()
+        .is_some_and(|token| token.trim().is_empty())
+    {
+        return Err(ApiError::invalid("a ModelScope token must not be empty"));
+    }
+    catalog
+        .configure_model_scope_credential(credential)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(ApiError::from_inventory)
+}
+
+#[utoipa::path(put, path = "/api/v1/sources/preference", operation_id = "configureHubPreference", tag = "hugging-face",
+    request_body(content = HubSourcePreference, content_type = "application/json"),
+    responses(
+        (status = 204, description = "Later searches ask this hub first, and a repository the catalog does not name is read from it"),
+        (status = 500, description = "The preference could not be applied", body = ErrorResponse)
+    )
+)]
+#[tracing::instrument(name = "icn.sources.configure_preference", skip_all, err(Debug))]
+async fn configure_hub_preference(
+    State(state): State<AppState>,
+    Json(preference): Json<HubSourcePreference>,
+) -> Result<StatusCode, ApiError> {
+    let catalog = state
+        .hugging_face_catalog
+        .as_ref()
+        .ok_or_else(|| ApiError::server("model discovery is not configured"))?;
+    catalog
+        .configure_hub_preference(preference)
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(ApiError::from_inventory)
+}
+
 #[utoipa::path(get, path = "/api/v1/explore", operation_id = "getExplore", tag = "explore",
     responses(
         (status = 200, description = "Read-only Explore overlay: curated models, families, and legacy alias maps", body = ExploreResponse),
@@ -1796,6 +1859,8 @@ mod document {
             check_hugging_face_repository,
             resolve_hugging_face_repository,
             configure_hugging_face_credential,
+            configure_model_scope_credential,
+            configure_hub_preference,
             preview_model_load,
             ensure_model_instance,
             model_instances,
@@ -2345,6 +2410,8 @@ mod tests {
     #[derive(Default)]
     struct StubHuggingFaceCatalog {
         credentials: std::sync::Mutex<Vec<Option<String>>>,
+        model_scope_credentials: std::sync::Mutex<Vec<Option<String>>>,
+        preference: std::sync::Mutex<HubSourcePreference>,
     }
 
     impl HuggingFaceModelCatalog for StubHuggingFaceCatalog {
@@ -2353,6 +2420,25 @@ mod tests {
             credential: HuggingFaceCredential,
         ) -> BoxFuture<'_, Result<(), InventoryError>> {
             self.credentials.lock().unwrap().push(credential.token);
+            Box::pin(async { Ok(()) })
+        }
+
+        fn configure_model_scope_credential(
+            &self,
+            credential: ModelScopeCredential,
+        ) -> BoxFuture<'_, Result<(), InventoryError>> {
+            self.model_scope_credentials
+                .lock()
+                .unwrap()
+                .push(credential.token);
+            Box::pin(async { Ok(()) })
+        }
+
+        fn configure_hub_preference(
+            &self,
+            preference: HubSourcePreference,
+        ) -> BoxFuture<'_, Result<(), InventoryError>> {
+            *self.preference.lock().unwrap() = preference;
             Box::pin(async { Ok(()) })
         }
 

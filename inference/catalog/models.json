@@ -190,6 +190,7 @@
       },
       "sources": [
         {
+          "hub": "modelscope",
           "repository": "unsloth/Qwen3.5-4B-MTP-GGUF",
           "variants": [
             {
@@ -227,6 +228,7 @@
         "method": "dflash",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/Qwen3.5-4B-DFlash-GGUF",
           "path": "Qwen3.5-4B-DFlash-Q8_0.gguf"
         }
@@ -256,6 +258,7 @@
       },
       "sources": [
         {
+          "hub": "modelscope",
           "repository": "ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF",
           "variants": [
             {
@@ -279,6 +282,7 @@
           "license": "apache-2.0"
         },
         {
+          "hub": "huggingFace",
           "repository": "unsloth/Qwen3.8-27B-GGUF",
           "variants": [
             {
@@ -304,6 +308,7 @@
         "method": "dflash2",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/Qwen3.8-27B-DFlash2-GGUF",
           "path": "Qwen3.8-27B-DFlash2-Q8_0.gguf"
         }
@@ -340,6 +345,7 @@
       },
       "sources": [
         {
+          "hub": "modelscope",
           "repository": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
           "variants": [
             {
@@ -358,6 +364,7 @@
           "license": "apache-2.0"
         },
         {
+          "hub": "huggingFace",
           "repository": "unsloth/Qwen3.8-Flash-Next-GGUF",
           "variants": [
             {
@@ -373,6 +380,7 @@
           "license": "qwen-community-1.0"
         },
         {
+          "hub": "huggingFace",
           "repository": "magnitudedev/Qwen3.8-Flash-Next-NVFP4-GGUF",
           "variants": [
             {
@@ -393,6 +401,7 @@
         "method": "mtp",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "unsloth/Qwen3.8-Flash-Next-GGUF",
           "path": "MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf"
         }
@@ -423,6 +432,7 @@
       },
       "sources": [
         {
+          "hub": "huggingFace",
           "repository": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
           "variants": [
             {
@@ -449,6 +459,7 @@
           "license": "apache-2.0"
         },
         {
+          "hub": "huggingFace",
           "repository": "magnitudedev/Qwen4-35B-A3B-GGUF",
           "variants": [
             {
@@ -465,6 +476,7 @@
           "license": "apache-2.0"
         },
         {
+          "hub": "huggingFace",
           "repository": "unsloth/Qwen4-35B-A3B-GGUF",
           "variants": [
             {
@@ -490,6 +502,7 @@
         "method": "dflash2",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/Qwen4-35B-A3B-GGUF",
           "path": "Qwen4-35B-A3B-DFlash2-BF16.gguf"
         }
@@ -519,6 +532,7 @@
       },
       "sources": [
         {
+          "hub": "modelscope",
           "repository": "unsloth/Qwen3.6-35B-A3B-MTP-GGUF",
           "variants": [
             {
@@ -556,6 +570,7 @@
         "method": "dflash",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/Qwen3.6-35B-A3B-DFlash-GGUF",
           "path": "Qwen3.6-35B-A3B-DFlash-Q8_0.gguf"
         }
@@ -592,6 +607,7 @@
       },
       "sources": [
         {
+          "hub": "huggingFace",
           "repository": "unsloth/Muse-Glimmer-30B-GGUF",
           "variants": [
             {
@@ -629,6 +645,7 @@
         "method": "dflash",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/Muse-Glimmer-30B-DFlash-GGUF",
           "path": "dflash-kquant.gguf"
         }
@@ -658,6 +675,7 @@
       },
       "sources": [
         {
+          "hub": "huggingFace",
           "repository": "LiquidAI/LFM3-1.7B-GGUF",
           "variants": [
             {
@@ -701,6 +719,7 @@
       },
       "sources": [
         {
+          "hub": "modelscope",
           "repository": "unsloth/gemma-4-12B-it-qat-GGUF",
           "variants": [
             {
@@ -720,6 +739,7 @@
         "method": "mtp",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/gemma-4-12B-it-qat-MTP-GGUF",
           "path": "gemma-4-12B-it-qat-MTP-Q4_0.gguf"
         }
@@ -749,6 +769,7 @@
       },
       "sources": [
         {
+          "hub": "huggingFace",
           "repository": "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB",
           "variants": [
             {
@@ -765,6 +786,7 @@
         "method": "dflash",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-DFlash",
           "path": "Nemotron-3.5-Bolt-E4B-DFlash-BF16.gguf"
         }
@@ -796,6 +818,7 @@
       },
       "sources": [
         {
+          "hub": "huggingFace",
           "repository": "nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-GGUF",
           "variants": [
             {
@@ -816,6 +839,7 @@
         "method": "lilicorr",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF",
           "path": "NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr.gguf"
         }
@@ -846,6 +870,7 @@
       },
       "sources": [
         {
+          "hub": "modelscope",
           "repository": "unsloth/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-GGUF",
           "variants": [
             {
@@ -883,6 +908,7 @@
         "method": "lilicorr",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr-GGUF",
           "path": "NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4-LiLiCorr.gguf"
         }
@@ -913,6 +939,7 @@
       },
       "sources": [
         {
+          "hub": "modelscope",
           "repository": "ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF",
           "variants": [
             {
@@ -929,6 +956,7 @@
           "license": "mit"
         },
         {
+          "hub": "modelscope",
           "repository": "unsloth/DeepSeek-V4.1-Flash-1017-GGUF",
           "variants": [
             {
@@ -944,6 +972,7 @@
           "license": "mit"
         },
         {
+          "hub": "huggingFace",
           "repository": "magnitudedev/DeepSeek-V4.1-Flash-1017-GGUF",
           "variants": [
             {
@@ -960,6 +989,7 @@
         "method": "dspark",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/DeepSeek-V4.1-Flash-1017-GGUF",
           "path": "DeepSeek-V4.1-Flash-1017-DSpark.gguf"
         }
@@ -986,6 +1016,7 @@
       },
       "sources": [
         {
+          "hub": "modelscope",
           "repository": "unsloth/GLM-5.3-Flash-GGUF",
           "variants": [
             {
@@ -1007,6 +1038,7 @@
           "license": "mit"
         },
         {
+          "hub": "huggingFace",
           "repository": "magnitudedev/GLM-5.3-Flash-GGUF",
           "variants": [
             {
@@ -1051,6 +1083,7 @@
       },
       "sources": [
         {
+          "hub": "modelscope",
           "repository": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
           "variants": [
             {
@@ -1074,6 +1107,7 @@
           "license": "apache-2.0"
         },
         {
+          "hub": "huggingFace",
           "repository": "magnitudedev/Inkling-2-Mini-GGUF",
           "variants": [
             {
@@ -1094,6 +1128,7 @@
         "method": "dflash2",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/Inkling-2-Mini-DFlash2-GGUF",
           "path": "Inkling-2-Mini-DFlash2-BF16.gguf"
         }
@@ -1123,6 +1158,7 @@
       },
       "sources": [
         {
+          "hub": "modelscope",
           "repository": "unsloth/Inkling-2-Small-GGUF",
           "variants": [
             {
@@ -1144,6 +1180,7 @@
           "license": "apache-2.0"
         },
         {
+          "hub": "huggingFace",
           "repository": "magnitudedev/Inkling-2-Small-GGUF",
           "variants": [
             {
@@ -1164,6 +1201,7 @@
         "method": "dspark",
         "draft": {
           "type": "file",
+          "hub": "huggingFace",
           "repository": "magnitudedev/Inkling-2-Small-GGUF",
           "path": "Inkling-2-Small-DSpark.gguf"
         }

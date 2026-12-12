@@ -9,6 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./ui/alert-dialog"
+import { useTranslate } from "../i18n/language"
 
 /** The app's confirmation for an action the user must explicitly accept. */
 export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, destructive = false, onConfirm }: {
@@ -20,6 +21,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
   destructive?: boolean
   onConfirm: () => void
 }) {
+  const t = useTranslate()
   return <AlertDialog open={open} onOpenChange={onOpenChange}>
     <AlertDialogContent>
       <AlertDialogHeader>
@@ -27,7 +29,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
         {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
       </AlertDialogHeader>
       <AlertDialogFooter>
-        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
         <AlertDialogAction variant={destructive ? "destructive" : "default"} onClick={() => { onOpenChange(false); onConfirm() }}>{confirmLabel}</AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>

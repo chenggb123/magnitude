@@ -9,6 +9,7 @@ export interface GlobalStoragePaths {
   readonly configFile: string
   readonly authFile: string
   readonly huggingFaceFile: string
+  readonly modelScopeFile: string
 
   readonly stateRoot: string
   readonly modelsFile: string
@@ -81,6 +82,7 @@ export function makeGlobalStoragePaths(root: string): GlobalStoragePaths {
     configFile: join(root, 'config.json'),
     authFile: join(root, 'auth.json'),
     huggingFaceFile: join(root, 'huggingface.json'),
+    modelScopeFile: join(root, 'modelscope.json'),
 
     stateRoot,
     modelsFile: join(stateRoot, 'models.json'),

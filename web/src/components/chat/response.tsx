@@ -13,6 +13,7 @@ import { CopyText, SentAt, ThinkingFor, number, seconds, tokens } from "./shared
 import { ChatCodeBlock } from "./code-block"
 import { rehypeLongTokens } from "./long-tokens"
 import { FailureDetails } from "../failure-details"
+import { t, useTranslate } from "../../i18n/language"
 /** A response's parts of one kind, joined in order. */
 const partsText = (response: ChatAssistantMessage, part: "text" | "reasoning") =>
   response.content.flatMap((p) => (p._tag === part ? [p.text] : [])).join("")
@@ -28,6 +29,7 @@ export function ChatResponse({
   newChat?: () => void
   notify: (text: string) => void
 }) {
+  const t = useTranslate()
   const m = responseMetrics(g)
   const content = partsText(g, "text")
   const reasoning = partsText(g, "reasoning")
@@ -50,14 +52,14 @@ export function ChatResponse({
     label,
   ].flatMap(Option.toArray)
   return (
-    <article aria-label="Assistant response" className="chat-hover-group">
+    <article aria-label={t("Assistant response")} className="chat-hover-group">
       {reasoning && (
         <details className="mb-3">
           <summary className="cursor-pointer py-1 text-xs text-slate-500 dark:text-slate-400">
             {thinkingSince !== undefined
               ? <ThinkingFor started={DateTime.toEpochMillis(thinkingSince)} />
               : running && !content
-              ? "Thinking"
+              ? t("Thinking")
               : Option.match(m.thoughtForMs, {
                   onNone: () => "Thought process",
                   onSome: (ms) => `Thought for ${seconds(ms)}`,
@@ -88,14 +90,14 @@ export function ChatResponse({
           <div className="mt-1 flex items-center">
             <span className="chat-message-actions">
               {Option.match(g.end, { onNone: () => null, onSome: (end) => <SentAt time={DateTime.toEpochMillis(end.time)} /> })}
-              {content && <CopyText text={content} label="Copy response" notify={notify} />}
+              {content && <CopyText text={content} label={t("Copy response")} notify={notify} />}
               {retry && responseExceedsContext(g) && newChat ? (
-                <button type="button" className="chat-message-action" aria-label="New chat" title="New chat" onClick={newChat}>
+                <button type="button" className="chat-message-action" aria-label={t("New chat")} title={t("New chat")} onClick={newChat}>
                   <PlusIcon />
                 </button>
               ) : (
                 retry && (
-                  <button type="button" className="chat-message-action" aria-label="Retry response" title="Retry response" onClick={retry}>
+                  <button type="button" className="chat-message-action" aria-label={t("Retry response")} title={t("Retry response")} onClick={retry}>
                     <ArrowCounterClockwiseIcon />
                   </button>
                 )
@@ -150,7 +152,7 @@ const ChatMarkdown = memo(function ChatMarkdown({
       ),
       img: ({ alt }) => (
         <span className="text-slate-500">
-          {alt ? `[Image: ${alt}]` : "[Image]"}
+          {alt ? `[Image: ${alt}]` : t("[Image]")}
         </span>
       ),
     }),

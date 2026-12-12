@@ -33,3 +33,13 @@ export const HuggingFaceCredentialSchema = Schema.Struct({
   avatarUrl: Schema.optionalWith(Schema.String, { as: 'Option', exact: true }),
 })
 export type HuggingFaceCredential = Schema.Schema.Type<typeof HuggingFaceCredentialSchema>
+
+/**
+ * The ModelScope access token, stored on its own in `modelscope.json`. It decodes as `Redacted` so
+ * it never reaches a log by accident.
+ */
+export const ModelScopeCredentialSchema = Schema.Struct({
+  type: Schema.Literal('token'),
+  token: Schema.Redacted(Schema.String),
+})
+export type ModelScopeCredential = Schema.Schema.Type<typeof ModelScopeCredentialSchema>

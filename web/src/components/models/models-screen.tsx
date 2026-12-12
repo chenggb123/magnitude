@@ -15,6 +15,7 @@ import { ExploreKickoutCard, Hidden, Unrunnable, YourModels, type OwnedModel, ty
 import { HuggingFaceLogo } from "../model-logo"
 import { DrafterDialog } from "./drafter-picker"
 import { LiveContextDialog } from "./context-picker"
+import { t, useTranslate } from "../../i18n/language"
 
 const residencyOf = (model: LocalModel) => "residencyState" in model.acquisitionState ? model.acquisitionState.residencyState : undefined
 
@@ -44,8 +45,8 @@ export function modelRowAction(
   },
 ): ReactNode {
   const state = model.acquisitionState
-  const stop = <Button size="sm" variant="outline" onClick={onStop}><StopIcon />Stop</Button>
-  const load = <Button size="sm" variant="outline" onClick={onLoad}><PlayIcon />Load</Button>
+  const stop = <Button size="sm" variant="outline" onClick={onStop}><StopIcon />{t("Stop")}</Button>
+  const load = <Button size="sm" variant="outline" onClick={onLoad}><PlayIcon />{t("Load")}</Button>
   if (state._tag === "Installing" || state._tag === "Updating") {
     const { text, fraction } = transferLabel(state.progress)
     return <span className="flex items-center gap-2">
@@ -53,43 +54,43 @@ export function modelRowAction(
         <span className="text-xs tabular-nums text-slate-500">{text}</span>
         <span className="h-1 w-full overflow-hidden rounded-full bg-slate-150 dark:bg-slate-750">{fraction !== null && <span className="block h-full bg-blue-600 dark:bg-blue-400" style={{ width: `${fraction * 100}%` }} />}</span>
       </span>
-      <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+      <Button size="sm" variant="ghost" onClick={onCancel}>{t("Cancel")}</Button>
     </span>
   }
-  if (state._tag === "Optimizing") return <Status busy>Optimizing…</Status>
+  if (state._tag === "Optimizing") return <Status busy>{t("Optimizing…")}</Status>
   const residency = residencyOf(model)
   switch (residency?._tag) {
-    case "Requested": return <span className="flex items-center gap-2"><Status busy>Loading…</Status>{stop}</span>
-    case "Loading": return <span className="flex items-center gap-2"><Status busy>Loading {Math.round(residency.fraction * 100)}%</Status>{stop}</span>
+    case "Requested": return <span className="flex items-center gap-2"><Status busy>{t("Loading…")}</Status>{stop}</span>
+    case "Loading": return <span className="flex items-center gap-2"><Status busy>{t("Loading")} {Math.round(residency.fraction * 100)}%</Status>{stop}</span>
     case "Ready": {
       const gpuCount = residency.devices?.length ?? residency.mesh?.gpuCount ?? 1
       return <span className="flex items-center gap-2">
-        <Status tone="running">Running</Status>
-        {gpuCount > 1 && <Badge>{gpuCount} GPUs</Badge>}
+        <Status tone="running">{t("Running")}</Status>
+        {gpuCount > 1 && <Badge>{gpuCount} {t("GPUs")}</Badge>}
         {stop}
       </span>
     }
-    case "Stopping": return <Status busy>Stopping…</Status>
+    case "Stopping": return <Status busy>{t("Stopping…")}</Status>
   }
   if (state._tag === "InstallFailed" || state._tag === "UpdateFailed") {
     return <span className="flex items-center gap-2">
-      <Status tone="failed" title={modelDownloadFailureMessage(state.failure)}>Download failed</Status>
-      <Button size="sm" variant="outline" onClick={onRetryInstall}>Retry</Button>
+      <Status tone="failed" title={modelDownloadFailureMessage(state.failure)}>{t("Download failed")}</Status>
+      <Button size="sm" variant="outline" onClick={onRetryInstall}>{t("Retry")}</Button>
     </span>
   }
   if (view.unsupported !== null) {
     return <Status>
-      Not supported
+      {t("Not supported")}
       <ActionTooltip
         label={view.unsupported}
         trigger={<button type="button" aria-label={view.unsupported} className="inline-flex rounded-sm text-slate-400 hover:text-slate-600 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-slate-500 dark:hover:text-slate-300"><InfoIcon aria-hidden="true" className="size-3.5" /></button>}
       />
     </Status>
   }
-  if (state._tag === "Unavailable") return <Status tone="failed" title={state.failure.message}>Files unavailable</Status>
+  if (state._tag === "Unavailable") return <Status tone="failed" title={state.failure.message}>{t("Files unavailable")}</Status>
   if (view.assessmentFailure !== null) {
     return <Status tone="failed">
-      Assessment failed
+      {t("Assessment failed")}
       <ActionTooltip
         label={view.assessmentFailure}
         trigger={<button type="button" aria-label={view.assessmentFailure} className="inline-flex rounded-sm text-red-500 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-blue-500 dark:text-red-400 dark:hover:text-red-300"><InfoIcon aria-hidden="true" className="size-3.5" /></button>}
@@ -97,7 +98,7 @@ export function modelRowAction(
     </Status>
   }
   if (!view.quant.fits) return <Status busy={view.quant.measuring}>{fitLabel(view.quant)}</Status>
-  if (loadPending) return <Status busy>Loading…</Status>
+  if (loadPending) return <Status busy>{t("Loading…")}</Status>
   if (residency?._tag === "Failed" || view.failure !== null) {
     const label = view.failure?.label ?? (residency?._tag === "Failed" ? modelFailureLabel(residency.failure) : "Couldn’t load")
     return <span className="flex items-center gap-2"><Status tone={view.failure?.severity === "info" ? "muted" : "failed"} title={view.failure?.summary}>{label}</Status>{view.quant.measuring ? <Status busy>{fitLabel(view.quant)}</Status> : load}</span>
@@ -136,6 +137,7 @@ export function ModelsScreen({ onExplore, onOpenFolders, empty }: {
   onOpenFolders?: () => void
   empty?: ReactNode
 }) {
+  const t = useTranslate()
   const models = useLocalModels()
   const hardware = useLocalInferenceHardware()
   const mutations = useLocalModelMutations()
@@ -143,7 +145,7 @@ export function ModelsScreen({ onExplore, onOpenFolders, empty }: {
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set())
   const [picking, setPicking] = useState<OwnedModel | null>(null)
   const [pickingContext, setPickingContext] = useState<OwnedModel | null>(null)
-  if (Result.isFailure(models)) return <ErrorNotice title="Couldn’t load your models" description="Model information is unavailable. Check the service in Settings." />
+  if (Result.isFailure(models)) return <ErrorNotice title={t("Couldn’t load your models")} description={t("Model information is unavailable. Check the service in Settings.")} />
   if (!Result.isSuccess(models) || !Result.isSuccess(hardware)) return <ModelsSkeleton />
   const memory = deriveHardwareRoles(hardware.value).servingMemory
   const onComputer = models.value.models.filter(model => !removed.has(model.modelId) && (Option.isSome(model.origin) || model.acquisitionState._tag !== "NotInstalled"))
@@ -182,18 +184,18 @@ export function ModelsScreen({ onExplore, onOpenFolders, empty }: {
         <HuggingFaceLogo className="size-6" />
       </span>
       <div className="space-y-1">
-        <p className="text-sm font-medium text-slate-900 dark:text-slate-100">No models on this computer yet</p>
-        <p className="text-xs text-slate-500">Download a Magnitude Pick, search Hugging Face, or point to an existing GGUF folder</p>
+        <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{t("No models on this computer yet")}</p>
+        <p className="text-xs text-slate-500">{t("Download a Magnitude Pick, search Hugging Face, or point to an existing GGUF folder")}</p>
       </div>
       <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
         <Button size="sm" onClick={() => onExplore({ query: "", first: null })}>
-          Explore models
+          {t("Explore models")}
           <ArrowRightIcon aria-hidden="true" />
         </Button>
         {onOpenFolders && (
           <Button size="sm" variant="outline" onClick={onOpenFolders}>
             <FolderOpenIcon aria-hidden="true" />
-            Model folders
+            {t("Model folders")}
           </Button>
         )}
       </div>

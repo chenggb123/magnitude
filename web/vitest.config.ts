@@ -18,6 +18,7 @@ export default defineConfig({
   },
   test: {
     name: "web",
+    setupFiles: ["./vitest.setup.ts"],
     root: import.meta.dirname,
     include: ["src/**/*.test.{ts,tsx}"],
   },

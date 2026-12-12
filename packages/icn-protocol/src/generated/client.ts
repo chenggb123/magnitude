@@ -44,10 +44,16 @@ export const makeIcnApiClient = (options: GeneratedClientOptions) =>
       explore: { getExplore: makeHttpOperation(http, options, Operations.getExploreOperation) },
       huggingFace: {
         checkHuggingFaceRepository: makeHttpOperation(http, options, Operations.checkHuggingFaceRepositoryOperation),
+        configureHubPreference: makeHttpOperation(http, options, Operations.configureHubPreferenceOperation),
         configureHuggingFaceCredential: makeHttpOperation(
           http,
           options,
           Operations.configureHuggingFaceCredentialOperation,
+        ),
+        configureModelScopeCredential: makeHttpOperation(
+          http,
+          options,
+          Operations.configureModelScopeCredentialOperation,
         ),
         resolveHuggingFaceRepository: makeHttpOperation(
           http,

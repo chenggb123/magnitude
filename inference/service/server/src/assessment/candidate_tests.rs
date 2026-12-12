@@ -1179,6 +1179,7 @@ fn fixture_from(
         )
         .expect("inventory config");
         config.hub_endpoint = Some(endpoint);
+        config.hub_preference = magnitude_service_models::HubPreference::HuggingFace;
         config.local_models = local_models.clone();
         config.architectures = super::engine_architectures();
         let models = Arc::new(ManagedModelStore::open(config, std::sync::Arc::new(|_| Ok::<u64, std::convert::Infallible>(u64::MAX))).await.expect("model store"));
@@ -3952,6 +3953,7 @@ async fn live_fixture_reaching(
     )
     .expect("inventory config");
     config.hub_endpoint = Some(endpoint);
+    config.hub_preference = magnitude_service_models::HubPreference::HuggingFace;
     config.local_models = local_models;
     config.architectures = super::engine_architectures();
     let models = Arc::new(ManagedModelStore::open(config, std::sync::Arc::new(|_| Ok::<u64, std::convert::Infallible>(u64::MAX))).await.expect("model store"));
@@ -5862,6 +5864,7 @@ async fn a_check_refuses_a_repository_whose_header_the_engine_refuses() {
     )
     .expect("inventory config");
     config.hub_endpoint = Some(endpoint);
+    config.hub_preference = magnitude_service_models::HubPreference::HuggingFace;
     config.architectures = super::engine_architectures();
     let models = Arc::new(ManagedModelStore::open(config, std::sync::Arc::new(|_| Ok::<u64, std::convert::Infallible>(u64::MAX))).await.expect("model store"));
     let (catalog, _) = llama_test_catalog(&models).await;
@@ -5998,6 +6001,7 @@ async fn a_check_does_not_refuse_a_split_gguf_for_tensors_in_sibling_shards() {
     )
     .expect("inventory config");
     config.hub_endpoint = Some(endpoint);
+    config.hub_preference = magnitude_service_models::HubPreference::HuggingFace;
     config.architectures = super::engine_architectures();
     let models = Arc::new(
         ManagedModelStore::open(

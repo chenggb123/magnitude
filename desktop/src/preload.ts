@@ -2,7 +2,7 @@ import { HostAction, ModelTrayPresentation } from "@magnitudedev/client-common/a
 import { contextBridge, ipcRenderer } from "electron"
 import { RpcClient } from "@effect/rpc"
 import { Cause, Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Option, Schema, Stream } from "effect"
-import { ApplicationSnapshot } from "@magnitudedev/sdk/desktop-host"
+import { ApplicationSnapshot, ViewerPreferences } from "@magnitudedev/sdk/desktop-host"
 import { HostError, InferenceHostRpcs, OpenPathRequest, OpenPathResult, type InferenceHostClient, type DesktopApi } from "./desktop-rpc"
 import { makeElectronRpcClientLayer } from "./electron-rpc"
 class HostClient extends Context.Tag("InferenceHostClient")<HostClient, InferenceHostClient>() {}
@@ -36,8 +36,8 @@ const api: DesktopApi = {
   observe: (value, error) => observe(client => client.Observe({}), state => value(Schema.encodeSync(ApplicationSnapshot)(state)), error),
   actions: (value, error) => observe(client => client.Actions({}), action => value(Schema.encodeSync(HostAction)(action)), error),
   presentModel: value => command(client => client.PresentModel(Schema.decodeUnknownSync(ModelTrayPresentation)(value))),
-  getAppearance: () => runtime.runPromise(Effect.flatMap(HostClient, client => client.GetAppearance({}))),
-  setAppearance: preference => command(client => client.SetAppearance({ preference })),
+  getViewerPreferences: () => runtime.runPromise(Effect.flatMap(HostClient, client => client.GetViewerPreferences({}))),
+  setViewerPreferences: preferences => command(client => client.SetViewerPreferences(Schema.decodeUnknownSync(ViewerPreferences)(preferences))),
   retry: () => command(client => client.Retry({})),
   resolveQuitFailure: decision => command(client => client.ResolveQuitFailure({ decision })),
   chooseOpenPath: request => query(client => client.ChooseOpenPath(Schema.decodeUnknownSync(OpenPathRequest)(request))).then(Schema.encodeSync(OpenPathResult)),

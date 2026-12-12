@@ -1,7 +1,7 @@
 {
   "generator": "@magnitudedev/openapi-effect",
   "generatorVersion": "0.0.1",
-  "protocolHash": "bc03632c12eee35de29cd8f3f8842d3af4b256a8fb96cf89a830597bebaa98a0",
+  "protocolHash": "6b17dc2b37b97080c33dc1bdafc60eba698567c6cb4629c940f25cc6155f74dc",
   "configHash": "35eaa09ad05c284228c67845b4e6f4db4aa545ca4a74ee0d812d04c6af53ee75",
   "files": [
     "api.ts",
@@ -17,8 +17,10 @@
     "assessModelCandidate",
     "cancelModelDownload",
     "checkHuggingFaceRepository",
+    "configureHubPreference",
     "configureHuggingFaceCredential",
     "configureLocalModels",
+    "configureModelScopeCredential",
     "countAnthropicMessageTokens",
     "createAnthropicMessage",
     "createChatCompletion",

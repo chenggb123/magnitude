@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import { RegistryContext } from "@effect-atom/atom-react"
 import "../../src/styles/tailwind.css"
 import { initializeAppearance } from "../../src/stores/appearance-store"
+import { initializeLanguage } from "../../src/i18n/language"
 import { SessionProvider } from "../../src/session"
 import { ServiceConnectionProvider } from "../../src/service-view"
 import { Effect, Stream } from "effect"
@@ -15,6 +16,7 @@ const browserEntry = new URLSearchParams(location.search).get("entry") === "brow
 if (!browserEntry) document.documentElement.dataset.desktopPlatform = "darwin"
 const connection = { state: Effect.never, changes: Stream.make({ _tag: "Ready" } as any), connect: Effect.void } as any
 initializeAppearance(new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light")
+initializeLanguage(new URLSearchParams(location.search).get("language") === "zh-CN" ? "zh-CN" : "en")
 const query = new URLSearchParams(location.search)
 const access = { origin: "http://192.168.1.20:10100", canSignIn: browserEntry, remote: query.get("remote") === "1" }
 const app = createElement(RemoteAccessProvider, { access, children: createElement(SessionProvider, { session: service }, createElement(App)) })

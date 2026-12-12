@@ -54,11 +54,13 @@ import { ModelPicker, type PickerModel } from "./chat/model-picker"
 import { chatModelsPending, useChatModels } from "./chat/served-models"
 import { ChatSkeleton, ChatTranscriptSkeleton, ModelPickerSkeleton } from "./chat/skeletons"
 import { submitBlocked } from "./chat/submit-blocked"
-import { MESSAGE_CHARS, PASTE_TOO_LONG, noticeAfterEdit, pasteTooLong } from "./chat/paste"
+import { MESSAGE_CHARS, PASTE_TOO_LONG, noticeAfterEdit, pasteTooLong, pasteTooLongNotice } from "./chat/paste"
 import { useNavigate } from "../session"
 import type { ServiceObservation } from "../service-view"
+import { useTranslate } from "../i18n/language"
 
 export function ChatPage({ observation }: { observation?: ServiceObservation }) {
+  const t = useTranslate()
   const id = useAtomValue(selectedChat)
   const select = useAtomSet(selectedChat)
   const modelsSettled = useRef(false)
@@ -67,7 +69,7 @@ export function ChatPage({ observation }: { observation?: ServiceObservation }) 
     if (service?._tag !== "Ready") {
       modelsSettled.current = false
       if (Result.isFailure(observation.service)) {
-        return <ErrorNotice title="Magnitude needs your attention" description="The inference service is unavailable." />
+        return <ErrorNotice title={t("Magnitude needs your attention")} description={t("The inference service is unavailable.")} />
       }
       return <ChatSkeleton startingService />
     }
@@ -83,6 +85,7 @@ function ChatView({
   select: (id: SessionId | null) => void
   modelsSettled: { current: boolean }
 }) {
+  const t = useTranslate()
   const client = useAgentClient()
   const registry = useContext(RegistryContext)
   const navigate = useNavigate()
@@ -269,7 +272,7 @@ function ChatView({
   // Settings and models often fail for the same reason, such as the service being down; one line says it once, and
   // not again when the chat that couldn't open already says it.
   const error = composerError(pending, [startState, sendState, retryState, stopState, savedResult, modelResult], errorText(watched))
-  const shownAlert = notice ?? error
+  const shownAlert = notice === PASTE_TOO_LONG ? pasteTooLongNotice() : notice ?? error
   const pickerNote = (m: InferenceModel) => {
     const found = localFor(m.id)
     const limit = contextLimitFor(m)
@@ -291,7 +294,7 @@ function ChatView({
   modelsSettled.current = true
   const loadingConversation = id !== null && Result.isInitial(watched)
   return (
-    <section aria-label="Chat" className="flex min-h-0 flex-1 flex-col">
+    <section aria-label={t("Chat")} className="flex min-h-0 flex-1 flex-col">
       <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
         {loadingConversation ? (
           <SkeletonLine className="h-7 text-[17px]" width="12rem" />
@@ -300,7 +303,7 @@ function ChatView({
         )}
         <Button variant="ghost" className="shrink-0" disabled={pending} onClick={() => startNewChat()}>
           <PlusIcon />
-          New chat
+          {t("New chat")}
         </Button>
       </div>
       <div className="relative flex min-h-0 flex-1">
@@ -314,11 +317,11 @@ function ChatView({
               <ChatTranscriptSkeleton />
             ) : id && removed ? (
               <p className="py-10 text-sm text-slate-500">
-                This conversation was deleted.
+                {t("This conversation was deleted.")}
               </p>
             ) : Result.isFailure(watched) ? (
               <ErrorNotice
-                title="Couldn’t open this chat"
+                title={t("Couldn’t open this chat")}
                 description={errorText(watched) ?? "Please try again."}
               />
             ) : !messages.length ? (
@@ -337,7 +340,7 @@ function ChatView({
                         {message.text}
                       </div>
                       <span className="chat-message-actions -mt-1">
-                        {message.text.length > 0 && <CopyText text={message.text} label="Copy message" notify={setNotice} />}
+                        {message.text.length > 0 && <CopyText text={message.text} label={t("Copy message")} notify={setNotice} />}
                         <SentAt time={DateTime.toEpochMillis(message.time)} />
                       </span>
                     </div>
@@ -368,11 +371,11 @@ function ChatView({
             {shownAlert && <ComposerAlert text={shownAlert} onDismiss={() => { setNotice(null); clearError() }} />}
             {Result.isSuccess(modelResult) && !models.length && (
               <p className="mb-3 text-xs text-slate-500">
-                Download a model in{" "}
+                {t("Download a model in")}{" "}
                 <button type="button" onClick={() => navigate("models")} className="font-medium text-slate-700 hover:underline dark:text-slate-300">
-                  Models
+                  {t("Models")}
                 </button>{" "}
-                to start chatting.
+                {t("to start chatting.")}
               </p>
             )}
             {!settingsValid && (
@@ -380,7 +383,7 @@ function ChatView({
                 role="alert"
                 className="mb-3 text-xs text-red-600 dark:text-red-400"
               >
-                Check this model’s values in Settings → Chat before sending.
+                {t("Check this model’s values in Settings → Chat before sending.")}
               </p>
             )}
             <form
@@ -396,8 +399,8 @@ function ChatView({
                 autoFocus
                 rows={2}
                 maxLength={MESSAGE_CHARS}
-                aria-label="Message"
-                placeholder="Message…"
+                aria-label={t("Message")}
+                placeholder={t("Message…")}
                 value={composerText}
                 onChange={(e) => {
                   setDraft({ ...draft, text: e.target.value, submitted: null })
@@ -444,7 +447,7 @@ function ChatView({
                   <Button
                     type="button"
                     size="icon"
-                    aria-label="Stop generation"
+                    aria-label={t("Stop generation")}
                     disabled={stopState.waiting}
                     onClick={() =>
                       id && stop({ chatId: id, responseId: active.id })
@@ -456,7 +459,7 @@ function ChatView({
                   <Button
                     type="submit"
                     size="icon"
-                    aria-label="Send message"
+                    aria-label={t("Send message")}
                     disabled={!canSend}
                   >
                     {pending ? (

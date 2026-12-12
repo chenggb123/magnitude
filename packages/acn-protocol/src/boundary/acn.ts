@@ -6,6 +6,7 @@ import { Configuration } from "./configuration"
 import { Connections } from "./connections"
 import { Application } from "./application"
 import { HuggingFace } from "./hugging-face"
+import { ModelSources } from "./model-sources"
 import { Chat } from "./chat"
 
 export const MagnitudeRpcs = {
@@ -17,6 +18,7 @@ export const MagnitudeRpcs = {
   connections: Connections,
   application: Application,
   huggingFace: HuggingFace,
+  modelSources: ModelSources,
 }
 export const AcnRpcGroup = rpcGroup(MagnitudeRpcs)
 
@@ -45,6 +47,12 @@ export const RemoteMagnitudeRpcs = {
     watchApplicationOwner: Application.watchApplicationOwner,
     checkApplicationUpdate: Application.checkApplicationUpdate,
     restartApplication: Application.restartApplication,
+  },
+  modelSources: {
+    getModelSourceState: ModelSources.getModelSourceState,
+    setModelScopeToken: ModelSources.setModelScopeToken,
+    signOutOfModelScope: ModelSources.signOutOfModelScope,
+    setHubPreference: ModelSources.setHubPreference,
   },
   huggingFace: {
     getHuggingFaceAccount: HuggingFace.getHuggingFaceAccount,

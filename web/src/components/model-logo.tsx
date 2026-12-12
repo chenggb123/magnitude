@@ -12,6 +12,7 @@ import meta from "../../../assets/brand/model-providers/meta.svg"
 import openbmb from "../../../assets/brand/model-providers/openbmb.svg"
 import thinkingmachines from "../../../assets/brand/model-providers/thinkingmachines.svg"
 import huggingFace from "../../../assets/brand/hugging-face.svg"
+import { useTranslate } from "../i18n/language"
 
 export interface ModelLab {
   readonly id: string
@@ -81,7 +82,8 @@ const modelInitialName = (model: LocalModel): string =>
   })
 
 export function LabLogo({ lab, className = "size-10" }: { readonly lab: ModelLab; readonly className?: string }) {
-  return <img src={lab.src} alt={`${lab.name} logo`} className={`shrink-0 object-contain ${className} ${lab.theme}`} />
+  const t = useTranslate()
+  return <img src={lab.src} alt={t("{value1} logo", { value1: lab.name })} className={`shrink-0 object-contain ${className} ${lab.theme}`} />
 }
 
 /** A lab's logo, or the name's initial when no lab is known. */

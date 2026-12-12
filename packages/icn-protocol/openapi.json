@@ -2098,6 +2098,82 @@
         }
       }
     },
+    "/api/v1/sources/model-scope/credential": {
+      "put": {
+        "tags": [
+          "hugging-face"
+        ],
+        "operationId": "configureModelScopeCredential",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelScopeCredential"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Later ModelScope requests present this token, or none when it is absent. The token is write-only: no response returns it"
+          },
+          "400": {
+            "description": "Empty token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The credential could not be applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sources/preference": {
+      "put": {
+        "tags": [
+          "hugging-face"
+        ],
+        "operationId": "configureHubPreference",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HubSourcePreference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Later searches ask this hub first, and a repository the catalog does not name is read from it"
+          },
+          "500": {
+            "description": "The preference could not be applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
@@ -6194,6 +6270,15 @@
         },
         "additionalProperties": false
       },
+      "HubSourcePreference": {
+        "type": "string",
+        "description": "Where a search looks first, and where a repository the catalog does not name comes from.",
+        "enum": [
+          "auto",
+          "modelscope",
+          "huggingFace"
+        ]
+      },
       "HuggingFaceAccess": {
         "type": "string",
         "description": "What Hugging Face needs before it serves a refused repository's files: a signed-in account\n(no token, or one it rejected), or that the signed-in account accept the repository's terms.",
@@ -9695,6 +9780,16 @@
           "Ollama",
           "Folder"
         ]
+      },
+      "ModelScopeCredential": {
+        "type": "object",
+        "description": "The ModelScope token presented on every later ModelScope request; without one, ModelScope\nrequests are anonymous. It is write-only: no response carries it.",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "ModelStoppingAllocation": {
         "oneOf": [

@@ -10,7 +10,8 @@ import {
   type ApplicationHost,
 } from "@magnitudedev/client-common"
 import { initializeAppearance } from "./stores/appearance-store"
-import { appearanceReadError } from "./appearance"
+import { initializeLanguage, t, useTranslate } from "./i18n/language"
+import { preferencesReadError } from "./preferences"
 import { SessionProvider } from "./session"
 import { ServiceConnectionProvider } from "./service-view"
 import { App, AppShell } from "./app"
@@ -44,10 +45,11 @@ function BootShell({ platform }: { platform: string | undefined }) {
 }
 
 function SessionGate({ platform }: { platform: string | undefined }) {
+  const t = useTranslate()
   const client = useAgentClient()
   const session = useAtomValue(useMemo(() => client.runtime.atom(ApplicationSession), [client]))
   if (Result.isSuccess(session)) return <SessionProvider session={session.value}><App /></SessionProvider>
-  if (Result.isFailure(session)) return <div className="p-6"><ErrorNotice title="Magnitude couldn’t open" description="Reload this window. If it still won’t open, restart Magnitude." /></div>
+  if (Result.isFailure(session)) return <div className="p-6"><ErrorNotice title={t("Magnitude couldn’t open")} description={t("Reload this window. If it still won’t open, restart Magnitude.")} /></div>
   return <BootShell platform={platform} />
 }
 
@@ -57,9 +59,9 @@ export const renderApplication = <E,>(entry: ApplicationEntry<E>) => {
   const renderWithBoundary = (content: ReactNode) => root.render(
     <ErrorBoundary
       className="p-6"
-      title="Magnitude ran into an unexpected error"
-      description="Reload this window to continue."
-      actionLabel="Reload"
+      title={t("Magnitude ran into an unexpected error")}
+      description={t("Reload this window to continue.")}
+      actionLabel={t("Reload")}
       onReset={() => window.location.reload()}
     >
       {content}
@@ -68,8 +70,9 @@ export const renderApplication = <E,>(entry: ApplicationEntry<E>) => {
   const platform = Option.getOrUndefined(Option.map(entry.host.window, window => window.platform))
   if (platform !== undefined) document.documentElement.dataset.desktopPlatform = platform
   const boot = Effect.gen(function* () {
-    const appearance = yield* entry.host.appearance.read.pipe(Effect.either)
-    initializeAppearance(Either.isRight(appearance) ? appearance.right : "system")
+    const preferences = yield* entry.host.viewerPreferences.read.pipe(Effect.either)
+    initializeAppearance(Either.isRight(preferences) ? preferences.right.appearance : "system")
+    initializeLanguage(Either.isRight(preferences) ? preferences.right.language : "system")
     renderWithBoundary(<BootShell platform={platform} />)
     const origin = yield* entry.origin
     // A browser on another device signs in before it connects. If the service can't be reached yet,
@@ -88,11 +91,11 @@ export const renderApplication = <E,>(entry: ApplicationEntry<E>) => {
     window.addEventListener("pagehide", event => { if (!event.persisted) Runtime.runFork(runtime)(Scope.close(scope, Exit.void)) })
     const connection = yield* makeFirstPartyConnection(applicationClientLayer({ origin, host: entry.host, reconnect: entry.reconnect }).pipe(Layer.provide(FetchHttpClient.layer))).pipe(Effect.provideService(Scope.Scope, scope))
     const client = createAgentClient(connection.client, { host: entry.host, navigation: entry.navigation })
-    const readError = Either.isLeft(appearance) ? "The saved appearance could not be read. Using System appearance." : null
-    renderWithBoundary(<RegistryProvider initialValues={[[appearanceReadError, readError]]}><AgentClientProvider tag={client}><ServiceConnectionProvider connection={connection.client.connection}><RemoteAccessProvider access={{ origin, canSignIn: entry.canSignIn, remote }}><SessionGate platform={platform} /></RemoteAccessProvider></ServiceConnectionProvider></AgentClientProvider></RegistryProvider>)
+    const readError = Either.isLeft(preferences) ? "The saved preferences could not be read. Using the system appearance and language." : null
+    renderWithBoundary(<RegistryProvider initialValues={[[preferencesReadError, readError]]}><AgentClientProvider tag={client}><ServiceConnectionProvider connection={connection.client.connection}><RemoteAccessProvider access={{ origin, canSignIn: entry.canSignIn, remote }}><SessionGate platform={platform} /></RemoteAccessProvider></ServiceConnectionProvider></AgentClientProvider></RegistryProvider>)
   })
   Effect.runPromise(boot).catch(error => {
     console.error(error)
-    root.render(<div className="p-6"><ErrorNotice title="Magnitude couldn’t open" description="Quit Magnitude and open it again." /></div>)
+    root.render(<div className="p-6"><ErrorNotice title={t("Magnitude couldn’t open")} description={t("Quit Magnitude and open it again.")} /></div>)
   })
 }
