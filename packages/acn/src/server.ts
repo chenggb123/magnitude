@@ -57,7 +57,7 @@ import {
   AcnRpcGroup,
   RemoteAcnRpcGroup,
 } from "@magnitudedev/acn-protocol"
-import { IcnHardware, IcnInstances, IcnProcess, makeIcnProvider, ReleaseIcnInstallationError } from "@magnitudedev/icn"
+import { IcnHardware, IcnInstances, IcnProcess, makeIcnModelSources, makeIcnProvider, ReleaseIcnInstallationError } from "@magnitudedev/icn"
 import { AcnBoundaryLive } from "./boundary/acn"
 import { defaultDataDir } from "./data-dir"
 import { ProviderModelCatalogLive } from "./provider-model-catalog"
@@ -73,6 +73,7 @@ import {
 import { ModelSelectionLive } from "./model-selection"
 import { makeAcnIcn } from "./icn"
 import { LocalModelSourcesLive } from "./local-model-sources"
+import { ModelSourcesDeliveryLive, ModelSourcesLive } from "./model-sources"
 import { LocalModelsLive } from "./local-models"
 import { ModelCatalogLive } from "./model-catalog"
 import { RecommendationsLive } from "./recommendations"
@@ -301,9 +302,14 @@ const AcnServicesLayer = (dataDir: string) => {
     HuggingFaceAccountLive.pipe(Layer.provide(HuggingFaceOAuthConfigLive)),
     withChanges,
   )
-  const localServices = addLocalInferenceServices(withHuggingFace, dataDir)
+  const withModelSources = Layer.provideMerge(ModelSourcesLive, withHuggingFace)
+  const localServices = addLocalInferenceServices(withModelSources, dataDir)
   const withSharedClient = Layer.provideMerge(SharedProviderClientLive, localServices)
-  const withCatalog = Layer.provideMerge(ProviderModelCatalogLive, withSharedClient)
+  const withModelSourcesDelivery = Layer.provideMerge(
+    ModelSourcesDeliveryLive.pipe(Layer.provideMerge(makeIcnModelSources())),
+    withSharedClient,
+  )
+  const withCatalog = Layer.provideMerge(ProviderModelCatalogLive, withModelSourcesDelivery)
   const withUsage = Layer.provideMerge(Layer.merge(ServingUsageLive, InferenceActivityLive), withCatalog)
   const withInference = Layer.provideMerge(ChatInferenceLive, withUsage)
   const withChats = Layer.provideMerge(

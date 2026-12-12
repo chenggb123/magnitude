@@ -71,6 +71,7 @@ import { HarnessSetupList } from "./components/harness-setup"
 import { OtherApps } from "./components/other-apps"
 import { ModelLocationsRow, ModelLocationsView } from "./components/model-locations"
 import { HuggingFaceRow } from "./components/hugging-face"
+import { ModelScopeRow, ModelSourcePreferenceRow } from "./components/model-sources"
 import { HostNotices } from "./components/host-notices"
 import { ModelsScreen } from "./components/models/models-screen"
 import { MachineCard, MachineStrip } from "./components/models/parts"
@@ -696,7 +697,7 @@ function SettingsModal({ observation, initial, onClose }: { observation: Service
             description={t("Try again, or switch to another Settings section.")}
             actionLabel={t("Try again")}
           >
-            {tab === "general" && <><ThisMachine /><div className="mt-4" /><SettingsStatus observation={observation} /><SettingsGroup><ViewerPreferenceRows /><LaunchAtLoginRow /><AutomaticUpdatesRow /><HuggingFaceRow /></SettingsGroup></>}
+            {tab === "general" && <><ThisMachine /><div className="mt-4" /><SettingsStatus observation={observation} /><SettingsGroup><ViewerPreferenceRows /><LaunchAtLoginRow /><AutomaticUpdatesRow /><ModelSourcePreferenceRow /><ModelScopeRow /><HuggingFaceRow /></SettingsGroup></>}
             {tab === "chat" && <ChatModelSettings onOpenModels={() => { onClose(); navigate("models") }} />}
             {tab === "storage" && <SettingsGroup><ModelStorageRow /><ModelLocationsRow onManage={() => setLocations(true)} /></SettingsGroup>}
             {tab === "network" && <SettingsGroup><NetworkAccessRows /></SettingsGroup>}

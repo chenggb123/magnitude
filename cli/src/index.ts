@@ -7,6 +7,7 @@ import { registerServeCommand } from "./commands/serve"
 import { registerInferenceCommands } from "./commands/inference"
 import { registerConnectionsCommand } from "./commands/connections"
 import { registerHuggingFaceCommand } from "./commands/hugging-face-account"
+import { registerModelSourceCommands } from "./commands/model-sources"
 import { admitsPkexecCommand } from "./startup/pkexec-admission"
 import { ignoreClosedOutput } from "./startup/closed-output"
 
@@ -33,6 +34,7 @@ program.command("_convert-server", { hidden: true }).option("--unit")
   .action(options => import("./startup/convert-server").then(({ runConvertServer }) => runConvertServer(options.unit === true)))
 registerInferenceCommands(program)
 registerHuggingFaceCommand(program)
+registerModelSourceCommands(program)
 registerConnectionsCommand(program)
 registerUpdateCommand(program)
 registerDocsCommand(program)

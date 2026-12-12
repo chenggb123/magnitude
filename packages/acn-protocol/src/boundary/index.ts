@@ -4,6 +4,7 @@ export { Connection } from "./connection"
 export { Connections } from "./connections"
 export { Application } from "./application"
 export { HuggingFace } from "./hugging-face"
+export { ModelSources } from "./model-sources"
 export { Models } from "./models"
 export {
   MagnitudeRpcs,

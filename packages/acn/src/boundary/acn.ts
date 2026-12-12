@@ -19,6 +19,7 @@ import { ServerSettings } from "../server-settings";
 import { AcnHarnessConnections } from "../harness-connections";
 import { AcnOwner, requestOwner, watchApplicationOwner } from "../application-owner";
 import { HuggingFaceAccount } from "../hugging-face-account";
+import { ModelSources } from "../model-sources";
 
 /** Exhaustive server implementation of the composed ACN boundary. */
 export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
@@ -39,6 +40,7 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
     const harnessConnections = yield* AcnHarnessConnections;
     const owner = yield* AcnOwner;
     const huggingFace = yield* HuggingFaceAccount;
+    const modelSources = yield* ModelSources;
     const ownerRequest = (name: string, request: Parameters<typeof requestOwner>[0]) => observeRpcDefects(name, requestOwner(request).pipe(Effect.provideService(AcnOwner, owner)));
     // Observe programming defects without changing the Cause. Expected domain
     // failures stay typed, defects stay defects, and interruption is preserved.
@@ -130,6 +132,16 @@ export const AcnBoundaryLive = AcnRpcGroup.toLayer(Effect.gen(function* () {
       GetHuggingFaceSignInAttempt: ({ attemptId }) => observeRpcDefects("GetHuggingFaceSignInAttempt", huggingFace.attemptOutcome(attemptId)),
       CancelHuggingFaceSignIn: ({ attemptId }) => observeRpcDefects("CancelHuggingFaceSignIn", huggingFace.cancelSignIn(attemptId).pipe(Effect.as({}))),
       SignOutOfHuggingFace: () => observeRpcDefects("SignOutOfHuggingFace", huggingFace.signOut.pipe(Effect.as({}))),
+
+      // Model sources: the ModelScope token, and where searches look first
+      GetModelSourceState: () => observeRpcDefects("GetModelSourceState", Effect.gen(function* () {
+        const signedIn = yield* modelSources.modelScopeToken;
+        const preference = yield* modelSources.hubPreference;
+        return { modelScope: { signedIn }, hubPreference: preference };
+      })),
+      SetModelScopeToken: ({ token }) => observeRpcDefects("SetModelScopeToken", modelSources.signInToModelScope(token).pipe(Effect.as({}))),
+      SignOutOfModelScope: () => observeRpcDefects("SignOutOfModelScope", modelSources.signOutOfModelScope.pipe(Effect.as({}))),
+      SetHubPreference: ({ preference }) => observeRpcDefects("SetHubPreference", modelSources.setHubPreference(preference).pipe(Effect.as({}))),
 
       // Harness connections
       WatchHarnessConnections: () => observeRpcStreamDefects("WatchHarnessConnections", harnessConnections.watch),

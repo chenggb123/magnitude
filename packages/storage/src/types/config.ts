@@ -57,6 +57,8 @@ export const MagnitudeConfigSchema = Schema.Struct({
   models: SerializableOptional(CustomModelsConfigSchema),
   chatModelDefaults: SerializableOptional(ChatModelDefaultsConfigSchema),
   onboarding: SerializableOptional(Schema.Literal("Pending", "Completed")),
+  /// Where model searches look first; the catalog still owns which hub publishes each repository.
+  hubPreference: SerializableOptional(Schema.Literal("auto", "modelscope", "huggingFace")),
 })
 
 export type MagnitudeConfig = Schema.Schema.Type<typeof MagnitudeConfigSchema>
